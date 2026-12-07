@@ -132,10 +132,16 @@ def assemble_administration(*, config, processing_plan, bindings, acceptance, re
         return RedirectResponse('/admin.html', status_code=308)
     @app.get('/apple-touch-icon.png', include_in_schema=False)
     @app.get('/apple-touch-icon-precomposed.png', include_in_schema=False)
-    def home_screen_icon():
+    def home_screen_icon(request: Request):
         from fastapi.responses import Response
-        from .app_icon import APPLE_TOUCH_ICON
-        return Response(APPLE_TOUCH_ICON, media_type='image/png', headers={'Cache-Control': 'public, max-age=604800'})
+        from .app_icon import APPLE_TOUCH_ICON, LONGS_TOUCH_ICON, is_longs
+        icon = LONGS_TOUCH_ICON if is_longs(request.headers.get('host')) else APPLE_TOUCH_ICON
+        return Response(icon, media_type='image/png', headers={'Cache-Control': 'public, max-age=604800', 'Vary': 'Host'})
+    @app.get('/longs-icon.svg', include_in_schema=False)
+    def longs_favicon():
+        from fastapi.responses import Response
+        from .app_icon import LONGS_FAVICON_SVG
+        return Response(LONGS_FAVICON_SVG, media_type='image/svg+xml', headers={'Cache-Control': 'public, max-age=604800'})
     # Setup-only mode has no job/upload/resume/exact-film routes or dispatcher; lean
     # routes exist only through assemble_lean's explicit hook above.
     web_root = Path(__file__).resolve().parent.parent / 'web'
