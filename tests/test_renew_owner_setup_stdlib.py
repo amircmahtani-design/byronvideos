@@ -60,6 +60,26 @@ class RenewOwnerSetupChecks(unittest.TestCase):
         self.assertNotEqual(new['scope'], old['scope'])                       # A fresh record, never the old one.
         self.assertEqual((new['job_cap_cents'], new['operation_cap_cents']), (old['job_cap_cents'], old['operation_cap_cents']))
 
+    def test_longs_settings_make_landscape_films_at_their_own_address_job_and_film_list(self):
+        out = self.root / 'longs.json'
+        self.assertEqual(renew.main(['--bundle', str(self.bundle), '--private-key', str(self.write_key(self.private)),
+                                     '--out', str(out), '--longs']), 0)
+        checked = parse_bootstrap_bundle(out.read_text(encoding='utf-8'), self.key_sha, administration_only=True)  # Same owner key.
+        films = json.loads(self.bundle.read_text(encoding='utf-8'))
+        config, plan = checked['config'], checked['processing_plan']
+        self.assertEqual(plan['output'], {'width': 1920, 'height': 1080, 'fps': 24})
+        self.assertEqual(config['identity']['origin'], 'https://longs.badmaddangerous.com')
+        self.assertEqual(config['target']['job_name'], 'byron-renderer-longs')
+        self.assertNotEqual(config['firestore']['namespace'], films['config']['firestore']['namespace'])
+        self.assertNotEqual(config['budget']['scope'], films['config']['budget']['scope'])
+        for same in ('runtime', 'secret_resources', 'narration_profile'):
+            self.assertEqual(config[same], films['config'][same])
+        self.assertEqual(config['identity']['creator_subjects'], films['config']['identity']['creator_subjects'])
+        again = self.root / 'twice.json'
+        with self.assertRaises(SystemExit):  # Longs settings are made from Films, never from themselves.
+            renew.main(['--bundle', str(out), '--private-key', str(self.write_key(self.private)), '--out', str(again), '--longs'])
+        self.assertFalse(again.exists())
+
     def test_spending_limit_can_be_set_to_a_dollar_amount(self):
         out = self.root / 'cap.json'
         old = json.loads(self.bundle.read_text(encoding='utf-8'))['config']['budget']

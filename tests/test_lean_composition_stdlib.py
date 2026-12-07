@@ -163,6 +163,24 @@ class TitleCardChecks(unittest.TestCase):
                 self.assertEqual(card.getpixel((0, 0)), (0x14, 0x14, 0x16))  # Charcoal edges; text stays inside the safe width.
                 self.assertEqual(card.crop((0, 0, 60, 1920)).getextrema(), ((0x14, 0x14), (0x14, 0x14), (0x16, 0x16)))
 
+    def test_longs_landscape_card_fits_long_titles_and_films_portrait_style_is_unchanged(self):
+        from byron_video.lean_composition import LANDSCAPE, PORTRAIT, style_for
+        from byron_video.portrait_composition import presentation
+        self.assertEqual(style_for(PORTRAIT), presentation())
+        style = style_for(LANDSCAPE)
+        self.assertEqual((style['canvas']['width'], style['canvas']['height'], style['canvas']['aspect']), (1920, 1080, '16:9'))
+        self.assertEqual({k: v for k, v in style.items() if k not in ('canvas', 'captions')},
+                         {k: v for k, v in presentation().items() if k not in ('canvas', 'captions')})  # Same look.
+        with self.assertRaises(ValueError):
+            style_for({'width': 1280, 'height': 720, 'fps': 24})
+        plain = Image.new('RGB', (1920, 1080), (0x14, 0x14, 0x16))
+        for title in ('Darkness', 'The Prisoner of Chillon and Other Tales of Captivity on the Shores of a Quiet Mountain Lake'):
+            with self.subTest(title=title[:20]):
+                card = title_card(1920, 1080, title, 'Lord Byron', style)
+                self.assertEqual(card.size, (1920, 1080)); self.assertGreater(frame_difference(card, plain), 0.2)
+                self.assertEqual(card.crop((0, 0, 140, 1080)).getextrema(), ((0x14, 0x14), (0x14, 0x14), (0x16, 0x16)))
+                self.assertEqual(card.crop((0, 0, 1920, 60)).getextrema(), ((0x14, 0x14), (0x14, 0x14), (0x16, 0x16)))
+
     def test_card_uses_the_bundled_garamond_with_a_spaced_capitals_byline(self):
         from byron_video.lean_composition import spaced_capitals, title_font
         self.assertEqual(spaced_capitals('Lord Byron'), 'L O R D   B Y R O N')
@@ -239,6 +257,24 @@ class LeanRenderChecks(unittest.TestCase):
                 still = still.convert('RGB')
                 self.assertLess(max(still.getpixel((540, 150))), 40)       # Charcoal above the landscape painting.
                 r, g, b = still.getpixel((20, 960)); self.assertGreater(g, 60); self.assertLess(r, 40)  # Painting reaches the left edge: nothing cut.
+
+            # Longs: the same film on a 1920x1080 frame; a 16:9 clip fills it, a near-portrait one is shown whole.
+            from byron_video.lean_composition import LANDSCAPE, style_for
+            wide = compose_film(root=root, narration_wav=audio, report=report, timing=timing, scenes=scenes,
+                                output=root / 'longs' / 'film.mp4', join_threshold=5, title='A Harbour at Dawn',
+                                style=style_for(LANDSCAPE))
+            self.assertEqual((wide['width'], wide['height']), (1920, 1080))
+            self.assertEqual([s['framing'] for s in wide['scenes']], ['whole', 'fill'])
+            probe = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', str(root / 'longs' / 'film.mp4')],
+                                              check=True, capture_output=True).stdout)
+            self.assertEqual(next((s['width'], s['height']) for s in probe['streams'] if s['codec_type'] == 'video'), (1920, 1080))
+            frames = root / 'longs' / 'frames'; frames.mkdir()
+            for name, at in (('card', TITLE_SECONDS / 2), ('portrait', TITLE_SECONDS + 3), ('wide', TITLE_SECONDS + 12)):
+                subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-ss', str(at), '-i', str(root / 'longs' / 'film.mp4'),
+                                '-frames:v', '1', str(frames / f'{name}.png')], check=True, timeout=60)
+            with Image.open(frames / 'portrait.png') as tall, Image.open(frames / 'wide.png') as wide_frame:
+                self.assertLess(max(tall.convert('RGB').getpixel((100, 300))), 40)  # Charcoal beside a tall painting.
+                r, g, b = wide_frame.convert('RGB').getpixel((20, 300)); self.assertGreater(g, 60); self.assertLess(r, 40)  # Fills edge to edge.
 
             # A title with length 0 means no card at all.
             none = compose_film(root=root, narration_wav=audio, report=report, timing=timing, scenes=scenes,

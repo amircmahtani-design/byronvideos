@@ -2,6 +2,11 @@
 
 Read `hosted/RELEASING.md` before any release, settings or key change.
 
+The same code also runs Longs (longs.badmaddangerous.com), the 16:9 landscape copy for standard
+YouTube: service `byron-longs`, job `byron-renderer-longs`, secret `byron-longs-bootstrap`, same
+owner key. The frame comes from the signed plan's `output`. See `hosted/LONGS.md`; every release
+note below applies to both studios.
+
 ## Always remind Amir before anything goes live
 
 The studio runs in TWO places that must always match: the website (Cloud Run service

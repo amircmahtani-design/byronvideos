@@ -21,6 +21,10 @@ from zero, so the old record (which held the old cap) is left alone and no "Budg
 error can follow. The per-film and per-step limits are kept: they stop one runaway film, nothing more.
 ElevenLabs and fal still stop at your own account balances.
 
+To make the settings for the LANDSCAPE studio (Longs, longs.badmaddangerous.com) from the Films settings, add
+--longs: same owner key, build, accounts, voices' provider keys and limits, but 1920x1080 films, its own web
+address, its own film job (byron-renderer-longs) and its own private film list. See hosted/LONGS.md.
+
 After a new build, if scripts/check_release.py says the software list differs, add --sdk-lock with that
 build's sdk-lock.json to pin it. The whole release order is in hosted/RELEASING.md.
 """
@@ -57,6 +61,26 @@ def load_private_key(path):
     return Ed25519PrivateKey.from_private_bytes(raw)
 
 
+LONGS_ORIGIN = 'https://longs.badmaddangerous.com'
+LONGS_JOB = 'byron-renderer-longs'
+LANDSCAPE = {'width': 1920, 'height': 1080, 'fps': 24}
+
+
+def make_longs(bundle):
+    """Films settings -> Longs settings. Only the frame, address, film job, private film list and spending
+    record change; everything else (key, build, accounts, provider key secrets, voice model, limits) is shared."""
+    config, plan = bundle['config'], bundle['processing_plan']
+    if plan.get('output') == LANDSCAPE or config['identity']['origin'] == LONGS_ORIGIN:
+        raise SystemExit('These are already the Longs settings; start from the Films settings.')
+    namespace = config['firestore']['namespace']
+    config = {**config,
+              'target': {**config['target'], 'job_name': LONGS_JOB},
+              'firestore': {**config['firestore'], 'namespace': (namespace[:74] + '-longs')},
+              'identity': {**config['identity'], 'origin': LONGS_ORIGIN},
+              'budget': {**config['budget'], 'scope': config['budget']['scope'][:122] + '-longs'}}
+    return {**bundle, 'config': config, 'processing_plan': {**plan, 'output': dict(LANDSCAPE)}}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--bundle', required=True, type=Path, help='Current bootstrap bundle (JSON) to renew.')
@@ -71,6 +95,8 @@ def main(argv=None):
     parser.add_argument('--sdk-lock', type=Path, metavar='SDK_LOCK_JSON',
                         help="A new build's sdk-lock.json (from its GitHub 'public-runtime-candidate-review' artifact): "
                              'pin that build\'s software list so the studio accepts it. See hosted/RELEASING.md.')
+    parser.add_argument('--longs', action='store_true',
+                        help='Turn the Films settings into the landscape Longs studio settings (see hosted/LONGS.md).')
     args = parser.parse_args(argv)
     if not 1 <= args.days <= SETUP_MAX_SECONDS // 86400:
         raise SystemExit(f'--days must be between 1 and {SETUP_MAX_SECONDS // 86400}.')
@@ -103,6 +129,8 @@ def main(argv=None):
         budget['approved_total_cap_cents'] = cap
         budget['prior_spend_cents'] = 0
         bundle['config'] = {**bundle['config'], 'budget': budget}
+    if args.longs:
+        bundle = make_longs(bundle)
     if args.sdk_lock is not None:
         lock_bytes = args.sdk_lock.read_bytes()
         lock = json.loads(lock_bytes)
@@ -130,6 +158,9 @@ def main(argv=None):
         print(f'The total spending limit is now ${args.spending_limit}, counted from zero. The per-film limit is unchanged.')
     if args.remove_spending_limit:
         print('The total spending limit is removed. The per-film limit is unchanged; ElevenLabs and fal still stop at your balances.')
+    if args.longs:
+        print(f"Landscape Longs settings: {LONGS_ORIGIN}, film job {LONGS_JOB}, 1920x1080. "
+              'Save them as the FIRST version of a NEW secret (byron-longs-bootstrap); the Films secret stays as it is.')
     if args.create_key:
         print(f'NEW owner key saved to {args.private_key}. Back it up somewhere safe (password manager or private cloud folder).')
         print(f'Set --reviewer-key-sha256 to {hashlib.sha256(public).hexdigest()} on BOTH the studio service and the film job.')
