@@ -184,7 +184,8 @@ class CloudUploadStore(_PrivateBucket):
     def commit_batch(self, owner, key, fingerprint, images):
         owner_namespace(owner)
         upload_id=self._upload_id(key)
-        if len(images) not in (4,5) or batch_fingerprint(images)!=fingerprint:
+        from .lean_film import MAX_PAINTINGS, MIN_PAINTINGS
+        if not MIN_PAINTINGS<=len(images)<=MAX_PAINTINGS or batch_fingerprint(images)!=fingerprint:
             raise ValueError('Invalid original batch.')
         # Never treat an injected descriptor alone as proof of actual image bytes.
         for item in images:

@@ -193,6 +193,16 @@ class LeanRouteChecks(unittest.TestCase):
         bad = [('images', ('p.gif', b'GIF89a', 'image/gif'))] * 4
         self.assertEqual(self.http.post('/api/uploads', files=bad, headers=GOOD).status_code, 422)
 
+    def test_up_to_twenty_paintings_are_accepted_and_more_are_refused(self):
+        files = [('images', (f'p{i}.png', image_bytes(i), 'image/png')) for i in range(1, 21)]
+        response = self.http.post('/api/uploads', files=files, headers={**GOOD, 'idempotency-key': 'twenty_' + 'k' * 40})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual([x['position'] for x in response.json()['images']], list(range(1, 21)))
+        many = files + [('images', ('p21.png', image_bytes(21), 'image/png'))]
+        self.assertIn(self.http.post('/api/uploads', files=many, headers={**GOOD, 'idempotency-key': 'many_' + 'k' * 40}).status_code, (400, 422))
+        few = files[:3]
+        self.assertEqual(self.http.post('/api/uploads', files=few, headers={**GOOD, 'idempotency-key': 'few_' + 'k' * 40}).status_code, 422)
+
 
 def signed(config, processing_plan):
     private = Ed25519PrivateKey.generate(); key = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)

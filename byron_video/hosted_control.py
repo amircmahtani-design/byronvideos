@@ -382,8 +382,9 @@ def validate_private_plan(value):
         require(isinstance(frozen[name], str) and bool(SHA256.fullmatch(frozen[name])),
                 "Pinned visual-style and motion-policy fingerprints are required.")
     frozen["narration_profile"] = validate_profile(frozen["narration_profile"])
-    require(frozen["output"] == {"width": 1080, "height": 1920, "fps": 24}
-            and all(type(v) is int for v in frozen["output"].values()), "Portrait output settings must be fixed.")
+    # Portrait for Films (films.badmaddangerous.com), landscape for Longs (longs.badmaddangerous.com).
+    require(frozen["output"] in ({"width": 1080, "height": 1920, "fps": 24}, {"width": 1920, "height": 1080, "fps": 24})
+            and all(type(v) is int for v in frozen["output"].values()), "Portrait or landscape output settings must be fixed.")
     return frozen
 
 

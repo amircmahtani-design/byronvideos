@@ -115,9 +115,10 @@ export function validateScript(text) {
   return null;
 }
 
-export function validateImages(files, complete = true) {
-  if (files.length > MAX_IMAGES) return 'Choose no more than five paintings.';
-  if (complete && files.length < MIN_IMAGES) return 'Add four or five paintings to make your film.';
+export function validateImages(files, complete = true, max = MAX_IMAGES) {
+  // Films: four or five. Longs passes its own higher limit (see edition.mjs).
+  if (files.length > max) return max === MAX_IMAGES ? 'Choose no more than five paintings.' : `Choose no more than ${max} paintings.`;
+  if (complete && files.length < MIN_IMAGES) return max === MAX_IMAGES ? 'Add four or five paintings to make your film.' : `Add between ${MIN_IMAGES} and ${max} paintings to make your film.`;
   for (const file of files) {
     if (!/\.(png|jpe?g)$/iu.test(file.name) || !['image/png', 'image/jpeg'].includes(file.type)) return `${file.name}: please choose a PNG or JPEG image.`;
     if (file.size === 0) return `${file.name}: this file is empty. Please choose it again.`;
