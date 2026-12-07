@@ -68,6 +68,12 @@ the website log shows "Sign-in refused for <email> (Google account ID <number>)"
 to `creator_subjects`, `admin_subjects` and `subject_emails`, then re-sign. Save as a new secret
 version and point **both** service and job at it (steps 6-8; the image stays the same).
 
+## Longs (the landscape studio)
+
+Longs runs the same image with its own service (`byron-longs`), job (`byron-renderer-longs`) and
+settings secret (`byron-longs-bootstrap`), same owner key. Release it the same way, website first.
+Setup and details: hosted/LONGS.md.
+
 ## If something goes wrong
 
 The last known-good combination is always the previous image digest, settings version and

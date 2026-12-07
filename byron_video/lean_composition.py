@@ -20,6 +20,7 @@ between neighbouring source frames. Every clip/still join is measured (mean abso
 difference, 0–255) and recorded; joins above the threshold are flagged.
 """
 import bisect
+import copy
 from dataclasses import asdict, dataclass
 import hashlib
 import io
@@ -263,6 +264,8 @@ def camera(frame, zoom=1., x=0., y=0.):
 
 def frame_difference(a, b, size=JOIN_SIZE):
     """Mean absolute grey difference (0 identical … 255) on a small proxy."""
+    if a.width > a.height:  # Landscape (Longs) frames use the same proxy turned on its side.
+        size = size[::-1]
     x, y = (i.convert('L').resize(size, Image.Resampling.BILINEAR) for i in (a, b))
     return round(ImageStat.Stat(ImageChops.difference(x, y)).mean[0], 3)
 
@@ -397,22 +400,26 @@ def title_card(width, height, title, byline, style):
     draw = ImageDraw.Draw(card)
     parchment, gold = _colour(style, 'parchment'), _colour(style, 'gold')
     safe = round(width * 0.84)
+    # Type sizes follow the frame height in portrait (Films, unchanged); a landscape frame (Longs) is
+    # much shorter, so it sizes type as if 1.4x taller to keep the card's presence.
+    scale = height if height >= width else height * 1.4
     for fraction in (0.072, 0.064, 0.056, 0.049, 0.043, 0.038, 0.034):  # Long titles step down in size rather than overflow.
-        font = title_font('italic', round(height * fraction))
+        font = title_font('italic', round(scale * fraction))
         lines = wrap_title(title, font, safe, max_lines=4)
         if lines:
             break
     require(lines is not None, 'The story title is too long for the opening card.')
     byline_text = spaced_capitals(byline)
-    byline_font = title_font('roman', round(height * 0.026))
+    byline_font = title_font('roman', round(scale * 0.026))
     require(byline_font.getlength(byline_text) <= safe, 'The byline is too long for the opening card.')
-    line_height, gap = round(font.size * 1.12), round(height * 0.018)
+    line_height, gap = round(font.size * 1.12), round(scale * 0.018)
     y = height / 2 - line_height * len(lines) / 2 - byline_font.size * 0.5
     for line in lines:
         draw.text((width / 2, y + line_height / 2), line, fill=parchment, font=font, anchor='mm')
         y += line_height
     rule_y = y + gap
-    draw.line((width / 2 - width * 0.07, rule_y, width / 2 + width * 0.07, rule_y), fill=gold, width=max(1, round(height / 640)))
+    rule = min(width, height) * 0.07
+    draw.line((width / 2 - rule, rule_y, width / 2 + rule, rule_y), fill=gold, width=max(1, round(scale / 640)))
     draw.text((width / 2, rule_y + gap + byline_font.size / 2), byline_text, fill=gold, font=byline_font, anchor='mm')
     return card
 
@@ -421,6 +428,26 @@ def title_level(t, length):
     Fades scale with the chosen length, so even a 1 s title holds fully readable for half its time."""
     fade, rest = min(0.8, length * TITLE_FADE), min(0.4, length * TITLE_REST)
     return min(ease(t / fade), ease((length - rest - t) / fade))
+
+PORTRAIT = {'width': 1080, 'height': 1920, 'fps': 24}  # Films (films.badmaddangerous.com): YouTube Shorts.
+LANDSCAPE = {'width': 1920, 'height': 1080, 'fps': 24}  # Longs (longs.badmaddangerous.com): standard YouTube.
+
+
+def landscape_presentation():
+    """The verified portrait presentation (same palette, font, fades, encoding), on a 16:9 frame.
+    Captions are re-proportioned so they read the same size on screen as Films' captions."""
+    style = copy.deepcopy(presentation())
+    style['canvas'] = {'aspect': '16:9', 'colour_space': 'bt709', 'fps': 24, 'height': 1080, 'width': 1920}
+    style['captions'].update(font_height_fraction=0.044, line_height_fraction=0.06, safe_width_fraction=0.72,
+                             one_line_top_fraction=0.87, two_line_top_fraction=0.835, stroke_height_divisor=360)
+    return style
+
+
+def style_for(output):
+    """The presentation for the signed plan's fixed output size: portrait (Films) or landscape (Longs)."""
+    require(output in (PORTRAIT, LANDSCAPE), 'Only the fixed portrait or landscape output is supported.')
+    return presentation() if output == PORTRAIT else landscape_presentation()
+
 
 def compose_film(*, root, narration_wav, report, timing, scenes, output, ramp=RAMP, turn=TURN, join_threshold=18.0, style=None,
                  title=None, byline=TITLE_BYLINE, title_seconds=TITLE_SECONDS, cancel=None):

@@ -14,8 +14,8 @@ export function hostedCapability(value) {
 
 export const TITLE_SECONDS = Object.freeze([0, 1, 2, 3, 4, 5]); // 0 = no opening title card.
 
-export function freezeSubmission(script, files, voices, key, titleSeconds = 2) {
-  const error = validateScript(script) || validateImages(files);
+export function freezeSubmission(script, files, voices, key, titleSeconds = 2, maxImages = undefined) {
+  const error = validateScript(script) || validateImages(files, true, maxImages);
   if (error) throw new Error(error);
   if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(key)) throw new Error('A secure submission reference is required.');
   if (!TITLE_SECONDS.includes(titleSeconds)) throw new Error('Choose how long the opening title is shown.');

@@ -397,7 +397,7 @@ def test_control_body_limit_and_unknown_routes(store):
     lambda p: p["narration_profile"]["voice_settings"].pop("speed"),
     lambda p: p.update(visual_style_sha256="missing"),
     lambda p: p.update(motion_policy_sha256="missing"),
-    lambda p: p["output"].update(width=1920, height=1080),
+    lambda p: p["output"].update(width=1280, height=720),
     lambda p: p["output"].update(fps=True),
     lambda p: p.update(status="APPROVED"),
 ])

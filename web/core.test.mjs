@@ -328,3 +328,11 @@ test("what's left: each row stands alone and odd values read as not available", 
   const html=await (await import('node:fs/promises')).readFile(new URL('./index.html',import.meta.url),'utf8');
   assert.match(html,/<details id="remaining" class="card remaining" hidden>/); // Hidden unless the owner's live studio is connected.
 });
+
+test('Longs passes a higher painting limit; Films keeps four or five', () => {
+  const image = () => ({name: 'p.jpg', type: 'image/jpeg', size: 1000});
+  assert.equal(validateImages(Array(20).fill(image()), true, 20), null);
+  assert.match(validateImages(Array(21).fill(image()), true, 20), /no more than 20/);
+  assert.match(validateImages(Array(3).fill(image()), true, 20), /between 4 and 20/);
+  assert.equal(validateImages(Array(6).fill(image())), 'Choose no more than five paintings.');
+});

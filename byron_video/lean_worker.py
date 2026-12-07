@@ -114,6 +114,11 @@ def narrate(*, owner_id, job_id, text, profile, approval, journal, transport, re
         expected_ffmpeg_version=expected_ffmpeg_version, audio_settings=AUDIO, source_kind='provider_receipts')
 
 
+def style_for(output):
+    from .lean_composition import style_for as chosen
+    return chosen(output)
+
+
 def compose(**arguments):
     from .lean_composition import compose_film
     return compose_film(**arguments)
@@ -203,13 +208,14 @@ class LeanPipeline:
     def __init__(self, *, owner_id, jobs, ledger_factory, uploads, objects, response_factory, narration_transport,
                  motion_transport, ffmpeg_version, workspace, activation_check=lambda: True, narrate=narrate, compose=compose,
                  timing=None, sleep=time.sleep, clock=time.monotonic, poll_seconds=5,
-                 motion_deadline_seconds=1200, read_failures=6, placer=None, checker=None):
+                 motion_deadline_seconds=1200, read_failures=6, placer=None, checker=None, output=None):
         self.owner, self.jobs, self.ledger_factory, self.uploads, self.objects = owner_id, jobs, ledger_factory, uploads, objects
         self.response_factory, self.narration, self.motion = response_factory, narration_transport, motion_transport
         self.ffmpeg_version, self.workspace, self.check = ffmpeg_version, Path(workspace), activation_check
         self.narrate, self.compose, self.timing, self.sleep, self.clock = narrate, compose, timing or lean_timing, sleep, clock
         self.poll, self.deadline, self.read_failures = poll_seconds, motion_deadline_seconds, read_failures
         self.placer, self.checker = placer, checker
+        self.output = output  # The signed plan's fixed frame size; None keeps the portrait default.
 
     def run(self, job_id):
         require(isinstance(job_id, str) and bool(JOB_ID.fullmatch(job_id)), 'Invalid film reference.')
@@ -289,7 +295,8 @@ class LeanPipeline:
             print(json.dumps({'job_id': job.id, 'placement': placement}), file=sys.stderr)
         output = root / 'film' / 'film.mp4'
         self.halt_if_stopped(job)
-        manifest = self.compose(root=root, narration_wav=audio, report=report, timing=timing, scenes=scenes, output=output,
+        frame = {'style': style_for(self.output)} if self.output is not None else {}
+        manifest = self.compose(root=root, narration_wav=audio, report=report, timing=timing, scenes=scenes, output=output, **frame,
                                 cancel=lambda: self.halt_if_stopped(job),
                                 join_threshold=inputs['settings']['join_difference_threshold'], title=story_title(inputs['script']),
                                 title_seconds=inputs.get('title_seconds', 2))  # Films saved before the choice existed: 2 s.
@@ -370,7 +377,8 @@ class LeanPipeline:
             self.halt_if_stopped(job)  # Stop pressed: send no further paid animations.
             pending[image['position']] = (image, submit_motion_once(owner_id=self.owner, job_id=job.id, request=request,
                 approval=motion_approval(job.id, request, settings, budget), journal=journal, transport=self.motion))
-        total = len(inputs['images']); deadline = self.clock() + self.deadline; failures = {}
+        # fal works through many paintings in turn: allow 4 minutes each beyond the usual 20 minutes.
+        total = len(inputs['images']); deadline = self.clock() + max(self.deadline, 240 * total); failures = {}
         while pending:
             for position, (image, handle) in list(pending.items()):
                 try:
@@ -418,7 +426,7 @@ def _key_reader(secret_client, config, check, verify):
     return read
 
 
-def build_pipeline(config, check, workspace, *, credential_bundle=None, sdk_factories=None, http_client_factory=None):
+def build_pipeline(config, check, workspace, *, credential_bundle=None, sdk_factories=None, http_client_factory=None, output=None):
     from .cloud_storage import CloudUploadStore, CloudProviderResponseStore
     from .provider_execution import ElevenLabsHTTPTransport, FalQueueTransport
     from .workload_credentials import create_attached_credentials
@@ -447,7 +455,7 @@ def build_pipeline(config, check, workspace, *, credential_bundle=None, sdk_fact
         narration_transport=ElevenLabsHTTPTransport(lambda: keys('elevenlabs'), enabled=True, client_factory=http_client_factory,
                                                     timeout_seconds=180),  # A ~3,000-character story can take a minute or more.
         motion_transport=FalQueueTransport(lambda: keys('fal'), enabled=True, client_factory=http_client_factory),
-        ffmpeg_version=config['runtime']['ffmpeg_version'], workspace=workspace, activation_check=check,
+        ffmpeg_version=config['runtime']['ffmpeg_version'], workspace=workspace, activation_check=check, output=output,
         placer=lambda **kw: place(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw),
         checker=lambda **kw: check_narration(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw))
 
@@ -470,7 +478,7 @@ def main(argv=None, *, environ=None):
         config, plan = bundle['config'], bundle['processing_plan']
         check = lean_activation(config, plan, bundle['acceptance'], bundle['reviewer_public_key'])
         validate_runtime(config, private_bytes(args.sdk_lock, 128_000))
-        pipeline = build_pipeline(config, check, args.workspace)
+        pipeline = build_pipeline(config, check, args.workspace, output=plan['output'])
     except Exception as error:
         detail = ' '.join(str(error).split())[:300] or 'no detail given'
         parser.exit(2, f'Film worker did not start: {detail} (Code: {type(error).__name__} at {raised_at(error)}). Nothing was generated.\n')
