@@ -66,7 +66,8 @@ def retarget(resource, name, image):
     meta['name'] = name
     meta['annotations'] = {k: v for k, v in (meta.get('annotations') or {}).items()
                            if not k.startswith(('serving.knative.dev/', 'run.googleapis.com/operation-id',
-                                                'run.googleapis.com/creator', 'run.googleapis.com/lastModifier'))}
+                                                'run.googleapis.com/creator', 'run.googleapis.com/lastModifier',
+                                                'run.googleapis.com/ingress-status', 'run.googleapis.com/urls'))}
     template_meta = resource.get('spec', {}).get('template', {}).get('metadata', {})
     template_meta.pop('name', None)  # Cloud Run names the first revision itself.
     resource.pop('status', None)
