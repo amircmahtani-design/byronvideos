@@ -3,9 +3,8 @@
 // so films.badmaddangerous.com (portrait Shorts) looks exactly as before.
 export const LONGS = /^longs\./i.test(location.hostname);
 
-// Paintings per film. The studio itself accepts up to 20 for both editions; Films keeps showing
-// four or five. To give Films more paintings too, change the 5 below (and the help text in index.html).
-export const PAINTING_LIMIT = LONGS ? 20 : 5;
+// Paintings per film. The studio itself accepts up to 20; Films (Shorts) offers up to 10, Longs up to 20.
+export const PAINTING_LIMIT = LONGS ? 20 : 10;
 
 // Cloud Run refuses one request above 32 MB, and all paintings go up together.
 export const UPLOAD_LIMIT_BYTES = 30 * 1024 * 1024;
@@ -14,7 +13,7 @@ const LONG_SIDE = 2400, SHRINK_ABOVE = 1.5 * 1024 * 1024;
 // A large painting becomes a high-quality JPEG at most 2400 px on its long side: still sharper than the
 // 1920 x 1080 film and the animation's 2048 px input. Small files are sent exactly as chosen.
 export async function shrinkPainting(file) {
-  if (file.size <= SHRINK_ABOVE) return file;
+  if (file.size <= SHRINK_ABOVE || typeof createImageBitmap !== 'function') return file;
   const bitmap = await createImageBitmap(file, {imageOrientation: 'from-image'});
   const scale = Math.min(1, LONG_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
