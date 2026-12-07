@@ -36,7 +36,7 @@ if (LONGS) {
   document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', 'Byron Longs');
   // Longs' own icon: a gold widescreen filmstrip on the Films crimson (Films keeps its clapperboard).
   document.querySelector('link[rel="icon"]')?.setAttribute('href', '/longs-icon.svg');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', '/longs-touch-icon.png');
+  // The home-screen icon: /apple-touch-icon.png already answers with the Longs icon on this address.
   text('.edition', document.querySelector('.edition')?.textContent === 'Administrator' ? 'Administrator' : 'The long film');
   if (document.querySelector('.wordmark')?.textContent === 'Byron Films') text('.wordmark', 'Byron Longs');
   const title = document.getElementById('page-title');

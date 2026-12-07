@@ -77,6 +77,19 @@ class AdministrationChecks(unittest.TestCase):
         page = (Path(__file__).resolve().parent.parent / 'web' / 'index.html').read_text(encoding='utf-8')
         self.assertIn('<link rel="apple-touch-icon" href="/apple-touch-icon.png">', page)
         self.assertNotIn('apple-mobile-web-app-capable', page)  # Opens in Safari, sharing its one-year sign-in.
+    def test_longs_address_gets_the_longs_icons_and_films_keeps_its_own(self):
+        import hashlib
+        from byron_video.app_icon import APPLE_TOUCH_ICON_SHA256, LONGS_TOUCH_ICON_SHA256
+        self.assertNotEqual(APPLE_TOUCH_ICON_SHA256, LONGS_TOUCH_ICON_SHA256)
+        app = self.runtime().app
+        for base, expected in (('https://longs.badmaddangerous.com', LONGS_TOUCH_ICON_SHA256),
+                               ('https://films.badmaddangerous.com', APPLE_TOUCH_ICON_SHA256)):
+            with TestClient(app, base_url=base) as client:
+                r = client.get('/apple-touch-icon.png')
+                self.assertEqual((r.status_code, hashlib.sha256(r.content).hexdigest()), (200, expected), base)
+                svg = client.get('/longs-icon.svg')
+                self.assertEqual((svg.status_code, svg.headers['content-type'].split(';')[0]), (200, 'image/svg+xml'))
+                self.assertTrue(svg.text.startswith('<svg'))
     def test_up_to_three_accounts_share_one_studio_owned_by_the_first(self):
         import hashlib
         first = self.c['identity']['admin_subjects'][0]
