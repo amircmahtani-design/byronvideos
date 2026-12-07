@@ -1,4 +1,3 @@
-import './edition.mjs';
 const fields = document.getElementById('admin-fields');
 const status = document.getElementById('admin-status');
 const result = document.getElementById('admin-result');

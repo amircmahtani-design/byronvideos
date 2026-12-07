@@ -95,6 +95,8 @@ def main(argv=None):
     parser.add_argument('--sdk-lock', type=Path, metavar='SDK_LOCK_JSON',
                         help="A new build's sdk-lock.json (from its GitHub 'public-runtime-candidate-review' artifact): "
                              'pin that build\'s software list so the studio accepts it. See hosted/RELEASING.md.')
+    parser.add_argument('--film-limit', type=int, metavar='DOLLARS',
+                        help='Set the most one film may cost, in whole dollars (e.g. 40 for films with many paintings).')
     parser.add_argument('--longs', action='store_true',
                         help='Turn the Films settings into the landscape Longs studio settings (see hosted/LONGS.md).')
     args = parser.parse_args(argv)
@@ -131,6 +133,14 @@ def main(argv=None):
         bundle['config'] = {**bundle['config'], 'budget': budget}
     if args.longs:
         bundle = make_longs(bundle)
+    if args.film_limit is not None:
+        budget = dict(bundle['config']['budget'])
+        cents = args.film_limit * 100
+        room = budget['approved_total_cap_cents'] - budget['prior_spend_cents']
+        if not budget['operation_cap_cents'] <= cents <= room:
+            raise SystemExit(f"The film limit must be between ${-(-budget['operation_cap_cents'] // 100)} and the "
+                             f"${room // 100} left under the total limit; nothing was written.")
+        bundle['config'] = {**bundle['config'], 'budget': {**budget, 'job_cap_cents': cents}}
     if args.sdk_lock is not None:
         lock_bytes = args.sdk_lock.read_bytes()
         lock = json.loads(lock_bytes)
@@ -156,6 +166,8 @@ def main(argv=None):
         print(f"Pinned the new build's software list: sdk_lock_sha256 = {renewed['config']['runtime']['sdk_lock_sha256']}.")
     if args.spending_limit is not None:
         print(f'The total spending limit is now ${args.spending_limit}, counted from zero. The per-film limit is unchanged.')
+    if args.film_limit is not None:
+        print(f'One film may now cost up to ${args.film_limit}.')
     if args.remove_spending_limit:
         print('The total spending limit is removed. The per-film limit is unchanged; ElevenLabs and fal still stop at your balances.')
     if args.longs:

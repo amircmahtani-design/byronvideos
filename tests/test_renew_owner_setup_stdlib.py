@@ -80,6 +80,19 @@ class RenewOwnerSetupChecks(unittest.TestCase):
             renew.main(['--bundle', str(out), '--private-key', str(self.write_key(self.private)), '--out', str(again), '--longs'])
         self.assertFalse(again.exists())
 
+    def test_film_limit_is_raised_for_films_with_many_paintings(self):
+        out = self.root / 'film-limit.json'
+        old = json.loads(self.bundle.read_text(encoding='utf-8'))['config']['budget']
+        self.assertEqual(renew.main(['--bundle', str(self.bundle), '--private-key', str(self.write_key(self.private)),
+                                     '--out', str(out), '--spending-limit', '100', '--film-limit', '40']), 0)
+        new = parse_bootstrap_bundle(out.read_text(encoding='utf-8'), self.key_sha, administration_only=True)['config']['budget']
+        self.assertEqual((new['job_cap_cents'], new['approved_total_cap_cents']), (4000, 10000))
+        self.assertEqual(new['operation_cap_cents'], old['operation_cap_cents'])
+        with self.assertRaises(SystemExit):  # Above the total limit: nothing written.
+            renew.main(['--bundle', str(self.bundle), '--private-key', str(self.write_key(self.private)), '--out',
+                        str(self.root / 'too-much.json'), '--spending-limit', '100', '--film-limit', '101'])
+        self.assertFalse((self.root / 'too-much.json').exists())
+
     def test_spending_limit_can_be_set_to_a_dollar_amount(self):
         out = self.root / 'cap.json'
         old = json.loads(self.bundle.read_text(encoding='utf-8'))['config']['budget']

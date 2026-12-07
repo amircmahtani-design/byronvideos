@@ -22,10 +22,10 @@ from starlette.datastructures import UploadFile
 from .elevenlabs_adapter import plan_requests
 from .story_limits import STORY_MAX_CHARS, validate_story
 from .spoken_text import prepare_story
-from .hosted_control import (IdempotencyConflict, JOB_ID, SAFE_ID, PrivateControlMiddleware, Submission, VerifiedImage,
+from .hosted_control import (IdempotencyConflict, ImageSelection, JOB_ID, SAFE_ID, PrivateControlMiddleware, Submission, VerifiedImage,
                              digest, invoke, require)
 from .hosted_uploads import KEY, MAX_IMAGE_BYTES, batch_fingerprint, prepare_image
-from .lean_film import LeanBudgetExceeded, LeanBusy, cost_split, dollars, estimate_cents, freeze_inputs, narration_profile, over_budget_message
+from .lean_film import MAX_PAINTINGS, MIN_PAINTINGS, LeanBudgetExceeded, LeanBusy, cost_split, dollars, estimate_cents, freeze_inputs, narration_profile, over_budget_message
 
 EXPIRED = 'The studio setup has expired. Ask the owner to renew it; nothing was started or charged.'
 
@@ -34,6 +34,7 @@ class LeanSubmission(Submission):
     """The hosted submission shape with the studio's generous story length (see story_limits)."""
     script: StrictStr = Field(min_length=1, max_length=STORY_MAX_CHARS)
     title_seconds: StrictInt = Field(default=2, ge=0, le=5)  # Silent opening title card; 0 = none.
+    images: list[ImageSelection] = Field(min_length=MIN_PAINTINGS, max_length=MAX_PAINTINGS)
 
 
 def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger_factory, budget_reader, uploads,
@@ -52,7 +53,7 @@ def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger
         # Never echo the script or upload metadata back.
         message = ('The request contains invalid Unicode. Paste valid text; nothing was submitted.'
                    if any(item.get('type') == 'string_unicode' for item in error.errors()) else
-                   'Check the story and four or five numbered paintings. Nothing was submitted.')
+                   f'Check the story and the {MIN_PAINTINGS} to {MAX_PAINTINGS} numbered paintings. Nothing was submitted.')
         return JSONResponse({'detail': message}, status_code=422)
 
     async def owner(request):
@@ -126,10 +127,10 @@ def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger
         if not KEY.fullmatch(key):
             raise HTTPException(422, 'A stable random Idempotency-Key is required.')
         try:
-            async with request.form(max_files=5, max_fields=0) as form:
+            async with request.form(max_files=MAX_PAINTINGS, max_fields=0) as form:
                 files = form.getlist('images')
-                if len(files) not in (4, 5) or len(form.multi_items()) != len(files) or not all(isinstance(x, UploadFile) for x in files):
-                    raise HTTPException(422, 'Upload four or five ordered paintings only.')
+                if not MIN_PAINTINGS <= len(files) <= MAX_PAINTINGS or len(form.multi_items()) != len(files) or not all(isinstance(x, UploadFile) for x in files):
+                    raise HTTPException(422, f'Upload {MIN_PAINTINGS} to {MAX_PAINTINGS} ordered paintings only.')
                 prepared = [await invoke(prepare_image, await file.read(MAX_IMAGE_BYTES + 1), file.content_type) for file in files]
             fingerprint = batch_fingerprint(prepared)
             try:
@@ -149,12 +150,12 @@ def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger
         except HTTPException:
             raise
         except Exception:
-            raise HTTPException(422, 'The paintings could not be read. Use four or five still JPEG or PNG files.') from None
+            raise HTTPException(422, 'The paintings could not be read. Use still JPEG or PNG files.') from None
 
     def create(principal, key, body):
         selections = [item.model_dump() for item in body.images]
         if [x['position'] for x in selections] != list(range(1, len(selections) + 1)) or len({x['id'] for x in selections}) != len(selections):
-            raise HTTPException(422, 'Use four or five different paintings in their numbered order.')
+            raise HTTPException(422, 'Use different paintings in their numbered order.')
         request_hash = digest({'script': body.script, 'images': selections, 'voice_id': body.voice_id, 'title_seconds': body.title_seconds})
         try:
             existing = jobs.find(owner_id, key)

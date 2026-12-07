@@ -1,4 +1,4 @@
-import './edition.mjs';
+import {LONGS, PAINTING_LIMIT, UPLOAD_LIMIT_BYTES, shrinkPainting} from './edition.mjs';
 import {exactCheckpoint,persistExact,exactFilmAction,exactActionResolved} from './exact-film.mjs';
 import {MAX_SCRIPT_CHARACTERS, countWords, validateScript, validateImages, moveItem, safeJobId, safeDownloadURL, displayProgress, isPrivateDraft, completedFilmNote, refreshVoiceState, voiceLabel, skipNote, storyPreview, setupReminder, describeRemaining} from './core.mjs';
 
@@ -295,11 +295,17 @@ ui['stop-film'].addEventListener('click', async () => {
   finally { ui['stop-film'].disabled = false; }
 });
 ui.script.addEventListener('input', () => { updateCount(); showError(); });
-ui.images.addEventListener('change', () => {
+ui.images.addEventListener('change', async () => {
   if (busy) return;
-  const files = [...ui.images.files]; ui.images.value = '';
-  const problem = validateImages([...paintings.map(item => item.file), ...files], false);
+  let files = [...ui.images.files]; ui.images.value = '';
+  let problem = validateImages([...paintings.map(item => item.file), ...files], false, PAINTING_LIMIT);
   if (problem) { showError(problem); return; }
+  if (LONGS) { // Up to twenty paintings must travel in one upload: large ones are resized to 2400 px first.
+    try { files = await Promise.all(files.map(shrinkPainting)); }
+    catch { showError('One of the paintings could not be read. Please choose it again.'); return; }
+    const total = [...paintings.map(item => item.file), ...files].reduce((sum, file) => sum + file.size, 0);
+    if (total > UPLOAD_LIMIT_BYTES) { showError('These paintings are too large to send together. Use fewer or smaller pictures.'); return; }
+  }
   paintings.push(...files.map(file => ({file, url: URL.createObjectURL(file)}))); showPaintings(); showError();
 });
 ui.reconnect.addEventListener('click', () => { if (loginRequired) location.assign('/auth/login'); else checkRenderer(); });
@@ -488,13 +494,13 @@ ui.remaining.addEventListener('toggle', () => { if (ui.remaining.open && !leftLo
 ui['left-refresh'].addEventListener('click', loadRemaining);
 ui.creator.addEventListener('submit', async event => {
   event.preventDefault(); if (!ready || busy) return;
-  const error = validateScript(ui.script.value) || validateImages(paintings.map(item => item.file));
+  const error = validateScript(ui.script.value) || validateImages(paintings.map(item => item.file), true, PAINTING_LIMIT);
   if (error) { showError(error); ui.error.scrollIntoView({block:'nearest'}); return; }
   if (hosted && !checked) { showCheck(); return; } // Nothing is uploaded or paid for until the owner confirms.
   checked = false; ui.check.hidden = true;
   if (hosted) {
     let snapshot;
-    try { snapshot = freezeSubmission(ui.script.value, paintings.map(item => item.file), voiceState, crypto.randomUUID(), Number(ui['title-seconds'].value)); }
+    try { snapshot = freezeSubmission(ui.script.value, paintings.map(item => item.file), voiceState, crypto.randomUUID(), Number(ui['title-seconds'].value), PAINTING_LIMIT); }
     catch (error) { showError(error.message); return; }
     showError(); setBusy(true); ui.convert.textContent = 'Uploading privately…';
     let current;

@@ -70,6 +70,15 @@ class LeanFilmChecks(unittest.TestCase):
     def store(self):
         return LeanJobStore(self.client, project_id=PROJECT, namespace=NS, transaction_runner=self.client.run)
 
+    def test_four_to_twenty_paintings_can_be_frozen(self):
+        for count in (4, 5, 12, 20):
+            with self.subTest(count=count):
+                frozen = inputs_builder(self.config, count=count)(JOB)
+                self.assertEqual(len(frozen['input_order']), count)
+        for count in (3, 21):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                inputs_builder(self.config, count=count)(JOB)
+
     def test_settings_defaults_are_signed_config_and_strict(self):
         self.assertEqual(self.settings['motion_cents_per_second'], 4); self.assertEqual(motion_cents(self.settings), 40)
         self.assertEqual(validate_config(self.config)['lean_generation'], {'schema_version': 1})

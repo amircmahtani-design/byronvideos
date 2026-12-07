@@ -377,7 +377,8 @@ class LeanPipeline:
             self.halt_if_stopped(job)  # Stop pressed: send no further paid animations.
             pending[image['position']] = (image, submit_motion_once(owner_id=self.owner, job_id=job.id, request=request,
                 approval=motion_approval(job.id, request, settings, budget), journal=journal, transport=self.motion))
-        total = len(inputs['images']); deadline = self.clock() + self.deadline; failures = {}
+        # fal works through many paintings in turn: allow 4 minutes each beyond the usual 20 minutes.
+        total = len(inputs['images']); deadline = self.clock() + max(self.deadline, 240 * total); failures = {}
         while pending:
             for position, (image, handle) in list(pending.items()):
                 try:
