@@ -1,4 +1,4 @@
-import {LONGS, PAINTING_LIMIT, UPLOAD_LIMIT_BYTES, shrinkPainting} from './edition.mjs';
+import {PAINTING_LIMIT, UPLOAD_LIMIT_BYTES, shrinkPainting} from './edition.mjs';
 import {exactCheckpoint,persistExact,exactFilmAction,exactActionResolved} from './exact-film.mjs';
 import {MAX_SCRIPT_CHARACTERS, countWords, validateScript, validateImages, moveItem, safeJobId, safeDownloadURL, displayProgress, isPrivateDraft, completedFilmNote, refreshVoiceState, voiceLabel, skipNote, storyPreview, setupReminder, describeRemaining} from './core.mjs';
 
@@ -300,7 +300,7 @@ ui.images.addEventListener('change', async () => {
   let files = [...ui.images.files]; ui.images.value = '';
   let problem = validateImages([...paintings.map(item => item.file), ...files], false, PAINTING_LIMIT);
   if (problem) { showError(problem); return; }
-  if (LONGS) { // Up to twenty paintings must travel in one upload: large ones are resized to 2400 px first.
+  { // Up to ten (Films) or twenty (Longs) paintings travel in one upload: large ones are resized to 2400 px first.
     try { files = await Promise.all(files.map(shrinkPainting)); }
     catch { showError('One of the paintings could not be read. Please choose it again.'); return; }
     const total = [...paintings.map(item => item.file), ...files].reduce((sum, file) => sum + file.size, 0);

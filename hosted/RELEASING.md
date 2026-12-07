@@ -24,9 +24,10 @@ There must be only one owner key. Every `--create-key` makes a new one and retir
 After a key change, copy the key file to the other computer and your password manager the same
 day. Never run `--create-key` while you still have the current key.
 
-Current (24 Nov 2026): `owner-2026-11-24.key`, fingerprint
-`7a78d3b66ca85905ffcb28a946f2f6b1795ae151489810743ee1acd1dec6a320`, settings version 26,
-valid until 24 Nov 2027 (renew before then with `scripts/renew_owner_setup.py`).
+Current (7 Dec 2026): `owner-2026-12-07.key`, fingerprint
+`0c644cd1140da378e867abcfc1a871284488635aaccec1debe03c562f73125e4`, Films settings version 27,
+Longs settings (`byron-longs-bootstrap`) version 1, valid until 7 Dec 2027 (renew before then with
+`scripts/renew_owner_setup.py`). Steps 6-8 can be done with `scripts/point_studio.py` in Cloud Shell.
 
 ## Releasing a code change
 
