@@ -30,11 +30,16 @@ from .lean_film import MAX_PAINTINGS, MIN_PAINTINGS, LeanBudgetExceeded, LeanBus
 EXPIRED = 'The studio setup has expired. Ask the owner to renew it; nothing was started or charged.'
 
 
+class LeanImageSelection(ImageSelection):
+    """A chosen painting's place in the film: 1 up to the studio's painting limit (Films 10, Longs 20)."""
+    position: StrictInt = Field(ge=1, le=MAX_PAINTINGS)
+
+
 class LeanSubmission(Submission):
     """The hosted submission shape with the studio's generous story length (see story_limits)."""
     script: StrictStr = Field(min_length=1, max_length=STORY_MAX_CHARS)
     title_seconds: StrictInt = Field(default=2, ge=0, le=5)  # Silent opening title card; 0 = none.
-    images: list[ImageSelection] = Field(min_length=MIN_PAINTINGS, max_length=MAX_PAINTINGS)
+    images: list[LeanImageSelection] = Field(min_length=MIN_PAINTINGS, max_length=MAX_PAINTINGS)
 
 
 def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger_factory, budget_reader, uploads,

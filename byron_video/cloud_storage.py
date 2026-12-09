@@ -144,7 +144,7 @@ class CloudUploadStore(_PrivateBucket):
         if (not isinstance(data,dict) or set(data)!={'schema_version','owner_namespace','upload_id','fingerprint','state','images'}
                 or type(data['schema_version']) is not int or data['schema_version'] != 1 or data['owner_namespace'] != owner_namespace(owner)
                 or data['upload_id'] != upload_id or not isinstance(data['fingerprint'],str) or not SHA.fullmatch(data['fingerprint'])
-                or data['state'] not in {'HOLD','READY'} or not isinstance(data['images'],list) or len(data['images']) not in (4,5)):
+                or data['state'] not in {'HOLD','READY'} or not isinstance(data['images'],list) or not 4<=len(data['images'])<=20):
             raise ValueError('Stored upload journal is invalid.')
         ids = set()
         for position,item in enumerate(data['images'],1):

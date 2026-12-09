@@ -35,7 +35,7 @@ class Library:
 
 
 class Uploads:
-    def __init__(self): self.records = {x['id']: VerifiedImage(**{k: v for k, v in x.items() if k != 'position'}) for x in images(5)}
+    def __init__(self): self.records = {x['id']: VerifiedImage(**{k: v for k, v in x.items() if k != 'position'}) for x in images(20)}
     def resolve(self, principal, image_id):
         record = self.records[image_id]; assert principal.subject == record.owner_id
         return record
@@ -136,6 +136,16 @@ class LeanRouteChecks(unittest.TestCase):
         self.assertEqual(self.http.get(f'/api/jobs/{job_id}').status_code, 403)
         self.subject = OWNER
         self.assertEqual(self.http.get('/api/jobs/' + 'f' * 32).status_code, 404)
+
+    def test_films_and_longs_painting_counts_reach_the_film_job(self):
+        for count, key in ((10, 'ten'), (20, 'twenty')):  # Films' 10 and Longs' 20 both submit, numbered 1..N.
+            self.setUp()  # A fresh studio budget for each film.
+            response = self.http.post('/api/jobs', json=body(count=count), headers={**GOOD, 'idempotency-key': key + '_' + 'k' * 40})
+            self.assertEqual(response.status_code, 202, response.text)
+            job = self.store.get(OWNER, response.json()['id'])
+            self.assertEqual(job.inputs['input_order'], [f'painting_{i:04}' for i in range(1, count + 1)])
+        bad = body(count=4); bad['images'][3]['position'] = 21
+        self.assertEqual(self.http.post('/api/jobs', json=bad, headers={**GOOD, 'idempotency-key': 'bad_' + 'k' * 40}).status_code, 422)
 
     def test_over_cap_is_refused_before_any_job_or_start(self):
         self.remaining = 50
