@@ -74,6 +74,17 @@ class StorageChecks(unittest.TestCase):
             with self.store.read_original(self.owner,record) as stream:self.assertEqual(stream.read(),image.data)
         self.assertEqual(len(upload),64)
 
+    def test_twenty_paintings_store_and_read_back_in_order(self):
+        many=[]
+        for i in range(20):
+            b=io.BytesIO();Image.new('RGB',(64,64),(i*10,40,80)).save(b,format='PNG')
+            many.append(prepare_image(b.getvalue(),'image/png'))
+        upload,records=self.store.commit_batch(self.owner,'fixture_request_twenty',batch_fingerprint(many),many)
+        self.assertEqual(len(records),20)
+        for record,image in zip(records,many):  # Every one reads back, including positions 6 to 20.
+            self.assertEqual(self.store.resolve(self.owner,record.id),record)
+            with self.store.read_original(self.owner,record) as stream:self.assertEqual(stream.read(),image.data)
+
     def test_ready_replay_is_read_only_and_changed_input_conflicts(self):
         first=self.commit();writes=len(self.bucket.writes)
         self.assertEqual(self.commit(),first);self.assertEqual(len(self.bucket.writes),writes)
