@@ -99,6 +99,23 @@ export function storyPreview(script, edge = 14) {
   const end = story.length > edge ? '… ' + story.slice(-edge).join(' ') : story.join(' ');
   return {title, start, end, words: story.length};
 }
+// A story that opens with its own title on a line of its own ("Aren't You Dead?" under the series
+// heading) has that title shown on the opening card in place of "Lord Byron". It is still read aloud.
+export const MAX_BYLINE = 80;
+export function storyTitleLine(script) {
+  const {heading} = storySkips(script);
+  const lines = script.replace(MARKDOWN_LINK, '$1').replace(/\r\n?/gu, '\n').split('\n');
+  let removed = 0;
+  const story = lines.filter(line => {
+    if (!line.trim()) return false;
+    if (removed < heading.length && unemphasise(line.trim().replace(/^#+/u, '')) === heading[removed]) { removed++; return false; }
+    return !linkOnly(line)[1];
+  });
+  if (!heading.length || story.length < 2) return '';
+  const line = unemphasise(story[0].trim()).replace(/[.:]+$/u, '').trim();
+  const words = line.split(/\s+/u).filter(Boolean).length;
+  return words >= 1 && words <= 8 && line.length <= MAX_BYLINE && !/^["“‘'(\-–—]/u.test(line) && !/[,;"”)]$/u.test(line) ? line : '';
+}
 export function skipNote(script) {
   const {heading, links} = storySkips(script);
   const short = text => `“${text.length > 50 ? text.slice(0, 47) + '…' : text}”`;
