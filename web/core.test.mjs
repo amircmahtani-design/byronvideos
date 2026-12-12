@@ -216,7 +216,7 @@ test('fixture-only capability cannot resume and malformed receipt cannot confirm
 });
 
 import {isPrivateDraft} from './core.mjs';
-import {skipNote,storySkips,storyPreview,setupReminder} from './core.mjs';
+import {skipNote,storySkips,storyPreview,storyTitleLine,setupReminder} from './core.mjs';
 test('studio setup renewal reminder appears 60 days ahead and turns urgent in the last 14', () => {
   const expires = Date.UTC(2027, 10, 12, 8, 36) / 1000, day = 86400;
   assert.equal(setupReminder(expires, expires - 61 * day), null);                  // Far off: no reminder.
@@ -335,4 +335,21 @@ test('Longs passes a higher painting limit; Films keeps four or five', () => {
   assert.match(validateImages(Array(21).fill(image()), true, 20), /no more than 20/);
   assert.match(validateImages(Array(3).fill(image()), true, 20), /between 4 and 20/);
   assert.equal(validateImages(Array(6).fill(image())), 'Choose no more than five paintings.');
+});
+
+test('a story that opens with its own title shows it under the card title instead of Lord Byron', () => {
+  assert.equal(storyTitleLine('Wicked Little Tales\n\nAren’t You Dead?\n\nThe first time Beatrice saw her, she laughed.\nMore.'), 'Aren’t You Dead?');
+  assert.equal(storyTitleLine('Wicked Little Tales\nAren’t You Dead?\nThe first time Beatrice saw her, she laughed.'), 'Aren’t You Dead?');
+  assert.equal(storyTitleLine('*Wicked Little Tales*\n\n*The Last Waltz.*\n\nShe danced.'), 'The Last Waltz');
+  assert.equal(storyTitleLine('# The Prisoner of Chillon\nby Lord Byron\n\nMy hair is grey, but not with years, nor grew it white in a single night.\n\nAnd so on.'), '');
+  assert.equal(storyTitleLine('Wicked Little Tales\n\n“Aren’t you dead?” she asked.\n\nHe smiled.'), '');
+  assert.equal(storyTitleLine('Wicked Little Tales\n\nAren’t You Dead?'), '');  // Nothing follows: not a title.
+  assert.equal(storyTitleLine('Just a story.\nWith two lines.'), '');
+});
+test('the story title travels with the film only when there is one', () => {
+  const files = [1,2,3,4].map(i => ({name:`${i}.png`, type:'image/png', size:100}));
+  const voices = {voices:[{id:'fixture_voice_1', name:'Narrator'}], selectedId:'fixture_voice_1', removed:false};
+  assert.equal(hostedAPI.freezeSubmission('Words.', files, voices, 'fixture_request_0001', 2, undefined, '  Aren’t  You Dead? ').byline, 'Aren’t You Dead?');
+  assert.equal('byline' in hostedAPI.freezeSubmission('Words.', files, voices, 'fixture_request_0001', 2, undefined, '  '), false);
+  assert.throws(() => hostedAPI.freezeSubmission('Words.', files, voices, 'fixture_request_0001', 2, undefined, 'x'.repeat(81)), /80 characters/);
 });

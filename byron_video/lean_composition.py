@@ -393,6 +393,19 @@ def spaced_capitals(text):
     """'Lord Byron' -> 'L O R D   B Y R O N': the classic book-title byline."""
     return '   '.join(' '.join(word.upper()) for word in text.split())
 
+def wrap_spaced(text, font, max_width, max_lines=3):
+    """The byline in spaced capitals, wrapped by word; None when it needs more than max_lines at this size."""
+    lines, line = [], []
+    for word in text.split():
+        trial = line + [word]
+        if line and font.getlength(spaced_capitals(' '.join(trial))) > max_width:
+            lines.append(line); line = [word]
+        else:
+            line = trial
+    lines.append(line)
+    lines = [spaced_capitals(' '.join(x)) for x in lines]
+    return lines if len(lines) <= max_lines and all(font.getlength(x) <= max_width for x in lines) else None
+
 def title_card(width, height, title, byline, style):
     """Charcoal card: the story title in EB Garamond italic (parchment), a short gold rule, and the byline in
     spaced EB Garamond capitals (gold). Never narrated."""
@@ -409,18 +422,31 @@ def title_card(width, height, title, byline, style):
         if lines:
             break
     require(lines is not None, 'The story title is too long for the opening card.')
-    byline_text = spaced_capitals(byline)
-    byline_font = title_font('roman', round(scale * 0.026))
-    require(byline_font.getlength(byline_text) <= safe, 'The byline is too long for the opening card.')
+    # The byline is "Lord Byron" or, for stories that open with their own title, that title. Longer ones
+    # step down in size and wrap (by word) rather than overflow.
+    for fraction in (0.026, 0.023, 0.020, 0.018):
+        byline_font = title_font('roman', round(scale * fraction))
+        byline_lines = wrap_spaced(byline, byline_font, safe, max_lines=3)
+        if byline_lines:
+            narrower = safe  # Balance a wrapped byline: no lone word on its last line.
+            while len(byline_lines) > 1 and narrower > safe * 0.5:
+                trial = wrap_spaced(byline, byline_font, narrower - 8, max_lines=len(byline_lines))
+                if not trial or len(trial) != len(byline_lines):
+                    break
+                byline_lines, narrower = trial, narrower - 8
+            break
+    require(byline_lines is not None, 'The story title is too long for the opening card.')
     line_height, gap = round(font.size * 1.12), round(scale * 0.018)
-    y = height / 2 - line_height * len(lines) / 2 - byline_font.size * 0.5
+    byline_height = round(byline_font.size * 1.5)
+    y = height / 2 - line_height * len(lines) / 2 - byline_height * len(byline_lines) / 3
     for line in lines:
         draw.text((width / 2, y + line_height / 2), line, fill=parchment, font=font, anchor='mm')
         y += line_height
     rule_y = y + gap
     rule = min(width, height) * 0.07
     draw.line((width / 2 - rule, rule_y, width / 2 + rule, rule_y), fill=gold, width=max(1, round(scale / 640)))
-    draw.text((width / 2, rule_y + gap + byline_font.size / 2), byline_text, fill=gold, font=byline_font, anchor='mm')
+    for number, line in enumerate(byline_lines):
+        draw.text((width / 2, rule_y + gap + byline_font.size / 2 + number * byline_height), line, fill=gold, font=byline_font, anchor='mm')
     return card
 
 def title_level(t, length):
