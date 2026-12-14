@@ -26,10 +26,11 @@ from .elevenlabs_adapter import fingerprint, plan_requests
 from .hosted_control import JOB_ID, Principal, VerifiedImage, canonical, require
 from .narration_media import MAX_SECONDS
 from .lean_film import (LeanBudgetExceeded, LeanJobStore, LeanLedger, LeanObjects, lean_activation, lean_settings,
-                        motion_approval, motion_cents, motion_operation, narration_approval, owner_for)
+                        motion_approval, motion_cents, motion_operation, narration_approval, owner_for, retry_image_id)
 from .provider_execution import ProviderOutcomeUnknown, plan_anchored_motion, submit_motion_once
 from .narration_check import NarrationSkipped, check as check_narration
 from .scene_placement import place
+from . import motion_direction
 from .spoken_text import BYLINE, prepare_story
 
 AUDIO = {'integrated_lufs': -16, 'true_peak_dbfs': -1, 'lra': 11}
@@ -208,13 +209,15 @@ class LeanPipeline:
     def __init__(self, *, owner_id, jobs, ledger_factory, uploads, objects, response_factory, narration_transport,
                  motion_transport, ffmpeg_version, workspace, activation_check=lambda: True, narrate=narrate, compose=compose,
                  timing=None, sleep=time.sleep, clock=time.monotonic, poll_seconds=5,
-                 motion_deadline_seconds=1200, read_failures=6, placer=None, checker=None, output=None):
+                 motion_deadline_seconds=1200, read_failures=6, placer=None, checker=None, output=None,
+                 director=None, reviewer=None, still_clip=motion_direction.still_clip):
         self.owner, self.jobs, self.ledger_factory, self.uploads, self.objects = owner_id, jobs, ledger_factory, uploads, objects
         self.response_factory, self.narration, self.motion = response_factory, narration_transport, motion_transport
         self.ffmpeg_version, self.workspace, self.check = ffmpeg_version, Path(workspace), activation_check
         self.narrate, self.compose, self.timing, self.sleep, self.clock = narrate, compose, timing or lean_timing, sleep, clock
         self.poll, self.deadline, self.read_failures = poll_seconds, motion_deadline_seconds, read_failures
         self.placer, self.checker = placer, checker
+        self.director, self.reviewer, self.still_clip = director, reviewer, still_clip  # motion_direction (Gemini).
         self.output = output  # The signed plan's fixed frame size; None keeps the portrait default.
 
     def run(self, job_id):
@@ -275,7 +278,11 @@ class LeanPipeline:
             if heard is False:
                 raise NarrationSkipped(detail)
         self.stage = 'animation'
-        clips = self._animation(job, journal, root)
+        # Where each painting falls in the story: decided before animating, so Gemini can choose what moves in each
+        # painting from the part of the story it illustrates (motion_direction). Any failure keeps the paragraph split.
+        bounds, placement = self._place(job, report, root)
+        directions = self._directions(job, root, placement)
+        clips = self._animation(job, journal, root, directions)
         self._cost(job, ledger)
         self.stage = 'assembly'
         self._progress(job, 85, 'Putting your film together…')
@@ -283,16 +290,8 @@ class LeanPipeline:
                     'narrated_text': inputs['narrated_text'], 'processing_plan': {'narration_profile': inputs['narration_profile']}}
         timing, _ = self.timing(SimpleNamespace(snapshot=snapshot), report, {x['id']: {} for x in inputs['images']})
         scenes = [{'image_id': x['id'], 'original_path': self._original(x, root), 'clip_path': clips[x['position']]} for x in inputs['images']]
-        placement = {'method': 'paragraphs'}
-        if self.placer is not None and inputs['settings'].get('painting_placement', 'gemini') == 'gemini':
-            # Each painting appears when the story reaches it; any failure keeps the paragraph split.
-            bounds, detail = self.placer(text=inputs['narrated_text'], words=report['words'], duration=report['duration_seconds'],
-                                         paintings=[Path(s['original_path']).read_bytes() for s in scenes])
-            if bounds:
-                timing = with_bounds(timing, bounds); placement = detail
-            else:
-                placement = {'method': 'paragraphs', 'fallback': detail}
-            print(json.dumps({'job_id': job.id, 'placement': placement}), file=sys.stderr)
+        if bounds:
+            timing = with_bounds(timing, bounds)
         output = root / 'film' / 'film.mp4'
         self.halt_if_stopped(job)
         frame = {'style': style_for(self.output)} if self.output is not None else {}
@@ -363,25 +362,122 @@ class LeanPipeline:
         self.jobs.record_step(self.owner, job.id, name, self.objects.put(self.owner, job.id, f"anchor-{image['position']}", data, mime))
         return data, mime
 
-    def _animation(self, job, journal, root):
-        inputs, pending = job.inputs, {}
+    def _place(self, job, report, root):
+        inputs = job.inputs
+        if self.placer is None or inputs['settings'].get('painting_placement', 'gemini') != 'gemini':
+            return None, {'method': 'paragraphs'}
+        # Each painting appears when the story reaches it; any failure keeps the paragraph split.
+        bounds, detail = self.placer(text=inputs['narrated_text'], words=report['words'], duration=report['duration_seconds'],
+                                     paintings=[self._original(x, root).read_bytes() for x in inputs['images']])
+        placement = detail if bounds else {'method': 'paragraphs', 'fallback': detail}
+        print(json.dumps({'job_id': job.id, 'placement': placement}), file=sys.stderr)
+        return bounds, placement
+
+    def _directions(self, job, root, placement):
+        """What moves in each painting ({'move','still'} or None), chosen once and saved so a resumed film asks fal
+        for exactly the same thing. Films saved before this existed keep the studio's single motion prompt."""
+        inputs, images = job.inputs, job.inputs['images']
+        if not inputs.get('motion_direction'):
+            return [None] * len(images)
+        step = job.steps.get('directions')
+        if step:
+            return step['paintings']
+        chosen, detail = [None] * len(images), 'not checked'
+        if self.director is not None:
+            parts = motion_direction.excerpts(inputs['narrated_text'], placement.get('sentences'), len(images))
+            chosen, detail = self.director(paintings=[self._original(x, root).read_bytes() for x in images], story_parts=parts)
+        print(json.dumps({'job_id': job.id, 'directions': chosen, 'detail': detail}), file=sys.stderr)
+        self.jobs.record_step(self.owner, job.id, 'directions', {'paintings': chosen})
+        return chosen
+
+    def _prompt(self, job, direction):
+        base = job.inputs['settings']['motion_prompt']
+        return motion_direction.direction_prompt(direction, base) if direction else base
+
+    def _submit(self, job, journal, root, image, request_image_id, direction):
+        inputs = job.inputs
         settings, budget = inputs['settings'], inputs['budget']
-        for image in inputs['images']:  # Submit every painting first, then poll them together.
-            if f"clip_{image['position']}" in job.steps:
+        data, mime = self._anchor(job, image, root)
+        request = plan_anchored_motion(image_id=request_image_id, original_bytes=data, content_type=mime,
+                                       original_sha256=sha(data), prompt=self._prompt(job, direction))
+        require(inputs['allocations'].get(motion_operation(self.owner, job.id, request_image_id)) == motion_cents(settings),
+                'Animation quote differs from the funded film.')
+        self.check()
+        self.halt_if_stopped(job)  # Stop pressed: send no further paid animations.
+        return submit_motion_once(owner_id=self.owner, job_id=job.id, request=request,
+                                  approval=motion_approval(job.id, request, settings, budget), journal=journal, transport=self.motion)
+
+    def _review(self, job, root, image, attempt, ref, direction):
+        """Gemini watches the clip as the film plays it; the verdict is saved so a resumed film decides the same way."""
+        name = f"review_{image['position']}_{attempt}"
+        saved = self.jobs.get(self.owner, job.id).steps.get(name)
+        if saved:
+            return saved
+        ok, detail, instead = None, 'not checked', None
+        if self.reviewer is not None and job.inputs.get('motion_direction'):
+            folder = root / 'review'; folder.mkdir(exist_ok=True, mode=0o700)
+            path = self.objects.save(self.owner, job.id, ref, folder / f"clip-{image['position']}-{attempt}.mp4")
+            ok, detail, instead = self.reviewer(clip_path=path, painting=self._original(image, root).read_bytes(), direction=direction)
+        verdict = {'video': ref, 'looks_real': ok, 'detail': detail, 'instead': instead}
+        print(json.dumps({'job_id': job.id, 'painting': image['position'], 'attempt': attempt, 'looks_real': ok, 'detail': detail,
+                          'instead': instead}), file=sys.stderr)
+        self.jobs.record_step(self.owner, job.id, name, verdict)
+        return verdict
+
+    def _still(self, job, root, image):
+        folder = root / 'still'; folder.mkdir(exist_ok=True, mode=0o700)
+        path = self.still_clip(self._original(image, root), folder / f"still-{image['position']}.mp4")
+        return self.objects.put(self.owner, job.id, f"still-{image['position']}", path.read_bytes(), 'video/mp4')
+
+    def _decide(self, job, journal, root, image, attempt, verdict, handle_id):
+        """After a clip is checked: keep it, ask fal once more with something else moving, or hold the painting still.
+        Returns a (handle, direction) to wait for when a second attempt was sent, else None."""
+        position = image['position']
+        if verdict['looks_real'] is not False:  # True, or the check could not run: use the clip as it is.
+            self.jobs.record_step(self.owner, job.id, f'clip_{position}', {'video': verdict['video'], 'request_id': handle_id,
+                                                                          'image_id': image['id'], 'source': 'first' if attempt == 1 else 'again'})
+            return None
+        steps = self.jobs.get(self.owner, job.id).steps
+        used = sum(1 for name in steps if name.startswith('again_'))
+        if attempt == 1 and verdict['instead'] and used < job.inputs.get('retries', 0):
+            again = {'slot': used + 1, 'direction': verdict['instead']}
+            self.jobs.record_step(self.owner, job.id, f'again_{position}', again)
+            return self._submit(job, journal, root, image, retry_image_id(job.id, again['slot']), again['direction']), again['direction']
+        self.jobs.record_step(self.owner, job.id, f'clip_{position}', {'video': self._still(job, root, image), 'request_id': handle_id,
+                                                                      'image_id': image['id'], 'source': 'still'})
+        return None
+
+    def _animation(self, job, journal, root, directions=None):
+        inputs, pending = job.inputs, {}
+        directions = directions or [None] * len(inputs['images'])
+        total = len(inputs['images'])
+        for image in inputs['images']:  # Submit every painting first (or pick up where a stopped run left off), then poll.
+            position, steps = image['position'], self.jobs.get(self.owner, job.id).steps
+            if f'clip_{position}' in steps:
                 continue
-            data, mime = self._anchor(job, image, root)
-            request = plan_anchored_motion(image_id=image['id'], original_bytes=data, content_type=mime,
-                                           original_sha256=sha(data), prompt=settings['motion_prompt'])
-            require(inputs['allocations'].get(motion_operation(self.owner, job.id, image['id'])) == motion_cents(settings),
-                    'Animation quote differs from the funded film.')
-            self.check()
-            self.halt_if_stopped(job)  # Stop pressed: send no further paid animations.
-            pending[image['position']] = (image, submit_motion_once(owner_id=self.owner, job_id=job.id, request=request,
-                approval=motion_approval(job.id, request, settings, budget), journal=journal, transport=self.motion))
+            first = directions[position - 1]
+            again = steps.get(f'again_{position}')
+            if again:
+                verdict = steps.get(f'review_{position}_2')
+                if verdict:
+                    self._decide(job, journal, root, image, 2, verdict, None)
+                    continue
+                handle = self._submit(job, journal, root, image, retry_image_id(job.id, again['slot']), again['direction'])
+                pending[position] = (image, handle, 2, again['direction'])
+                continue
+            verdict = steps.get(f'review_{position}_1')
+            if verdict:
+                sent = self._decide(job, journal, root, image, 1, verdict, None)
+                if sent:
+                    pending[position] = (image, sent[0], 2, sent[1])
+                continue
+            pending[position] = (image, self._submit(job, journal, root, image, image['id'], first), 1, first)
         # fal works through many paintings in turn: allow 4 minutes each beyond the usual 20 minutes.
-        total = len(inputs['images']); deadline = self.clock() + max(self.deadline, 240 * total); failures = {}
+        deadline = self.clock() + max(self.deadline, 240 * total); failures = {}
+        def done():
+            return sum(1 for name in self.jobs.get(self.owner, job.id).steps if name.startswith('clip_'))
         while pending:
-            for position, (image, handle) in list(pending.items()):
+            for position, (image, handle, attempt, direction) in list(pending.items()):
                 try:
                     if self.motion.status(handle) != 'COMPLETED':
                         continue
@@ -393,17 +489,20 @@ class LeanPipeline:
                     continue
                 body = media.get('bytes')
                 require(isinstance(body, bytes) and body and sha(body) == media.get('sha256'), 'Downloaded clip changed.')
-                self.jobs.record_step(self.owner, job.id, f'clip_{position}', {
-                    'video': self.objects.put(self.owner, job.id, f'clip-{position}', body, 'video/mp4'),
-                    'request_id': handle['request_id'], 'image_id': image['id']})
+                ref = self.objects.put(self.owner, job.id, f'clip-{position}' + ('' if attempt == 1 else '-again'), body, 'video/mp4')
+                verdict = self._review(job, root, image, attempt, ref, direction)
                 del pending[position]
-                self._progress(job, 35 + round(45 * (total - len(pending)) / total),
-                               f'Bringing your paintings to life ({total - len(pending)} of {total} ready)…')
+                sent = self._decide(job, journal, root, image, attempt, verdict, handle['request_id'])
+                if sent:  # A second attempt: give fal its own time to make it.
+                    pending[position] = (image, sent[0], 2, sent[1]); failures.pop(position, None)
+                    deadline = max(deadline, self.clock() + max(self.deadline, 240))
+                count = done()
+                self._progress(job, 35 + round(45 * count / total), f'Bringing your paintings to life ({count} of {total} ready)…')
             if pending:
                 if self.clock() >= deadline:
                     raise LeanTimeout()
-                self._progress(job, 35 + round(45 * (total - len(pending)) / total),
-                               f'Bringing your paintings to life ({total - len(pending)} of {total} ready)…')
+                count = done()
+                self._progress(job, 35 + round(45 * count / total), f'Bringing your paintings to life ({count} of {total} ready)…')
                 self.sleep(self.poll)
         steps = self.jobs.get(self.owner, job.id).steps
         folder = root / 'clips'; folder.mkdir(mode=0o700)
@@ -458,7 +557,9 @@ def build_pipeline(config, check, workspace, *, credential_bundle=None, sdk_fact
         motion_transport=FalQueueTransport(lambda: keys('fal'), enabled=True, client_factory=http_client_factory),
         ffmpeg_version=config['runtime']['ffmpeg_version'], workspace=workspace, activation_check=check, output=output,
         placer=lambda **kw: place(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw),
-        checker=lambda **kw: check_narration(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw))
+        checker=lambda **kw: check_narration(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw),
+        director=lambda **kw: motion_direction.choose(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw),
+        reviewer=lambda **kw: motion_direction.review(project=project, token=credentials.token_reader, client_factory=http_client_factory, **kw))
 
 
 def main(argv=None, *, environ=None):
