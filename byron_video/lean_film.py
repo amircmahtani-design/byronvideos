@@ -117,6 +117,10 @@ def motion_cents(settings):
 # Up to this many paintings per film may be animated a second time, when the first clip does not look real
 # (motion_direction). Reserved with the film like every other step; unused, they are simply never sent.
 RETRY_SLOTS = 2
+# Off (14 Dec 2026): in its first real film, Gemini's one-element prompt and clip check left the paintings almost
+# motionless, losing the graceful movement the films are loved for. Films now animate exactly as before; the code
+# stays for a gentler version, if one is ever wanted.
+MOTION_DIRECTION = False
 
 
 def retry_slots(image_count, requests, settings, budget, remaining):
@@ -189,13 +193,14 @@ def allocations(owner_id, job_id, requests, image_ids, settings, budget, retries
 
 
 def freeze_inputs(*, owner_id, job_id, script, narrated_text, images, voice, profile, requests, settings, budget, request_sha256,
-                  title_seconds=2, byline='', retries=0):
+                  title_seconds=2, byline='', retries=0, motion_direction=MOTION_DIRECTION):
     """Immutable job inputs; paintings keep the creator's numbered order."""
     require([x['position'] for x in images] == list(range(1, len(images) + 1)) and MIN_PAINTINGS <= len(images) <= MAX_PAINTINGS,
             f'{MIN_PAINTINGS} to {MAX_PAINTINGS} paintings in their numbered order are required.')
     require(type(title_seconds) is int and 0 <= title_seconds <= 5, 'The opening title lasts 0 to 5 seconds.')
     require(isinstance(byline, str) and len(byline) <= 80 and byline == ' '.join(byline.split()), 'Invalid story title for the card.')
     caps = {k: budget[k] for k in ('job_cap_cents', 'operation_cap_cents')}
+    retries = retries if motion_direction else 0  # Second attempts exist only with the motion check.
     funded = allocations(owner_id, job_id, requests, [x['id'] for x in images], settings, caps, retries)
     plan_sha = fingerprint({'owner_id': owner_id, 'job_id': job_id, 'request_sha256': request_sha256, 'allocations': funded})
     return {'schema_version': 1, 'script': script, 'script_sha256': hashlib.sha256(script.encode()).hexdigest(),
@@ -205,7 +210,7 @@ def freeze_inputs(*, owner_id, job_id, script, narrated_text, images, voice, pro
             'settings': settings, 'budget': caps, 'allocations': funded, 'estimate_cents': sum(funded.values()),
             'plan_id': 'lean_' + job_id, 'plan_sha256': plan_sha, 'title_seconds': title_seconds,
             **({'byline': byline} if byline else {}),  # The card's gold line; absent = "Lord Byron".
-            'motion_direction': True, 'retries': retries}  # Gemini chooses what moves and checks each clip (motion_direction).
+            'motion_direction': motion_direction, 'retries': retries}  # Gemini chooses what moves and checks each clip (motion_direction).
 
 
 class LeanJob:
