@@ -299,7 +299,8 @@ class LeanPipeline:
         manifest = self.compose(root=root, narration_wav=audio, report=report, timing=timing, scenes=scenes, output=output, **frame,
                                 cancel=lambda: self.halt_if_stopped(job),
                                 join_threshold=inputs['settings']['join_difference_threshold'], title=story_title(inputs['script']),
-                                title_seconds=inputs.get('title_seconds', 2))  # Films saved before the choice existed: 2 s.
+                                title_seconds=inputs.get('title_seconds', 2),  # Films saved before the choice existed: 2 s.
+                                **({'byline': inputs['byline']} if inputs.get('byline') else {}))  # Else "Lord Byron".
         self.stage = 'saving'
         self._progress(job, 95, 'Saving your film…')
         video = self.objects.put_file(self.owner, job.id, 'film', output, 'video/mp4')

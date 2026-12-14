@@ -39,6 +39,7 @@ class LeanSubmission(Submission):
     """The hosted submission shape with the studio's generous story length (see story_limits)."""
     script: StrictStr = Field(min_length=1, max_length=STORY_MAX_CHARS)
     title_seconds: StrictInt = Field(default=2, ge=0, le=5)  # Silent opening title card; 0 = none.
+    byline: StrictStr = Field(default='', max_length=80)  # The card's small gold line; empty = "Lord Byron".
     images: list[LeanImageSelection] = Field(min_length=MIN_PAINTINGS, max_length=MAX_PAINTINGS)
 
 
@@ -161,7 +162,9 @@ def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger
         selections = [item.model_dump() for item in body.images]
         if [x['position'] for x in selections] != list(range(1, len(selections) + 1)) or len({x['id'] for x in selections}) != len(selections):
             raise HTTPException(422, 'Use different paintings in their numbered order.')
-        request_hash = digest({'script': body.script, 'images': selections, 'voice_id': body.voice_id, 'title_seconds': body.title_seconds})
+        byline = ' '.join(body.byline.split())
+        request = {'script': body.script, 'images': selections, 'voice_id': body.voice_id, 'title_seconds': body.title_seconds}
+        request_hash = digest({**request, 'byline': byline} if byline else request)  # Unchanged for films without one.
         try:
             existing = jobs.find(owner_id, key)
         except Exception:
@@ -210,7 +213,7 @@ def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger
             raise HTTPException(402, over_budget_message(estimate, remaining, cost_split(requests, len(images), settings)))
         build = lambda job_id: freeze_inputs(owner_id=owner_id, job_id=job_id, script=body.script, narrated_text=text, images=images,
             voice=voice, profile=profile, requests=requests, settings=settings, budget=budget, request_sha256=request_hash,
-            title_seconds=body.title_seconds)
+            title_seconds=body.title_seconds, byline=byline)
         try:
             job, created = jobs.reserve(owner_id, key, request_hash, build)
         except IdempotencyConflict:
