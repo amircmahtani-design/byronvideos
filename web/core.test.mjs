@@ -216,7 +216,7 @@ test('fixture-only capability cannot resume and malformed receipt cannot confirm
 });
 
 import {isPrivateDraft} from './core.mjs';
-import {skipNote,storySkips,storyPreview,storyTitleLine,setupReminder} from './core.mjs';
+import {skipNote,storySkips,storyPreview,storyTitleLine,splitSeriesTitle,setupReminder} from './core.mjs';
 test('studio setup renewal reminder appears 60 days ahead and turns urgent in the last 14', () => {
   const expires = Date.UTC(2027, 10, 12, 8, 36) / 1000, day = 86400;
   assert.equal(setupReminder(expires, expires - 61 * day), null);                  // Far off: no reminder.
@@ -352,4 +352,13 @@ test('the story title travels with the film only when there is one', () => {
   assert.equal(hostedAPI.freezeSubmission('Words.', files, voices, 'fixture_request_0001', 2, undefined, '  Aren’t  You Dead? ').byline, 'Aren’t You Dead?');
   assert.equal('byline' in hostedAPI.freezeSubmission('Words.', files, voices, 'fixture_request_0001', 2, undefined, '  '), false);
   assert.throws(() => hostedAPI.freezeSubmission('Words.', files, voices, 'fixture_request_0001', 2, undefined, 'x'.repeat(81)), /80 characters/);
+});
+
+test('series and title on one line: series on the card, title spoken and shown under it', () => {
+  const script = 'Wicked Little Tales: Aren’t You Dead?\n\nThe first time Beatrice saw her, she laughed.\nShe never stopped.';
+  assert.deepEqual(storySkips(script).heading, ['Wicked Little Tales']);
+  assert.equal(storyTitleLine(script), 'Aren’t You Dead?');
+  assert.equal(storyPreview(script).title, 'Wicked Little Tales');
+  for (const s of ['Note: this story is true.\nIt happened.', 'He said: Come here now.\nShe did.', 'Wicked Little Tales: Aren’t You Dead?'])
+    assert.equal(splitSeriesTitle(s), s);
 });

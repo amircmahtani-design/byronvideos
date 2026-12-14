@@ -53,7 +53,25 @@ function isHeading(line, following, first = false) {
   return line.split(/\s+/u).length <= 15 && !/[.!?…:;,"'”’)]$/u.test(line)
     && (!after || isByline(after) || (first && /^[^\p{L}]*\p{Lu}/u.test(after)));
 }
+// A first line "Series Name: Story Title" followed by the story becomes two lines (the same as spoken_text.split_series_title):
+// the series goes on the title card, the story title is read aloud and shown under it.
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+export function splitSeriesTitle(script) {
+  const lines = script.replace(/\r\n?/gu, '\n').split('\n');
+  const filled = lines.map((line, i) => line.trim() ? i : -1).filter(i => i >= 0);
+  if (filled.length < 2) return script;
+  const first = filled[0], line = unemphasise(lines[first]);
+  const match = /^([^:]+?):\s+(\S.*)$/u.exec(line);
+  if (!match || line.startsWith('#') || line.split(/\s+/u).length > 15) return script;
+  const series = match[1].trim(), title = match[2].trim(), words = series.split(/\s+/u);
+  if (!(words.length >= 1 && words.length <= 6 && !/[.!?…:;,"'”’)]$/u.test(series) && title.split(/\s+/u).length <= 10
+        && /^[^\p{L}]*\p{Lu}/u.test(title) && /^\p{Lu}/u.test(words[0])
+        && words.every(w => /^\p{Lu}/u.test(w) || SMALL_WORDS.has(w.toLowerCase())))) return script;
+  lines[first] = series + '\n\n' + title;
+  return lines.join('\n');
+}
 export function storySkips(script) {
+  script = splitSeriesTitle(script);
   const lines = script.replace(MARKDOWN_LINK, '$1').replace(/\r\n?/gu, '\n').split('\n');
   const heading = [];
   let seen = 0;
@@ -86,6 +104,7 @@ export function setupReminder(expiresAt, now = Date.now() / 1000) {
 }
 // What the "check before converting" panel shows: the title card line and the narration's first and last words.
 export function storyPreview(script, edge = 14) {
+  script = splitSeriesTitle(script);
   const {heading} = storySkips(script);
   const title = heading.find(line => !/^(?:written\s+|words\s+)?by\s+\S/iu.test(line)) || '';
   const lines = script.replace(MARKDOWN_LINK, '$1').replace(/\r\n?/gu, '\n').split('\n');
@@ -103,6 +122,7 @@ export function storyPreview(script, edge = 14) {
 // heading) has that title shown on the opening card in place of "Lord Byron". It is still read aloud.
 export const MAX_BYLINE = 80;
 export function storyTitleLine(script) {
+  script = splitSeriesTitle(script);
   const {heading} = storySkips(script);
   const lines = script.replace(MARKDOWN_LINK, '$1').replace(/\r\n?/gu, '\n').split('\n');
   let removed = 0;

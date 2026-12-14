@@ -63,3 +63,21 @@ class SpokenTextChecks(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class SeriesTitleLine(unittest.TestCase):
+    def test_series_and_title_on_one_line_split_into_card_and_spoken_title(self):
+        from byron_video.spoken_text import prepare_story, split_series_title
+        script = 'Wicked Little Tales: Aren’t You Dead?\n\nThe first time Beatrice saw her, she laughed.\nShe never stopped.'
+        narrated, skipped = prepare_story(script)
+        self.assertEqual(skipped['heading'], ['Wicked Little Tales'])
+        self.assertTrue(narrated.startswith('Aren’t You Dead?\n\nThe first time Beatrice'))
+        self.assertEqual(prepare_story('*Wicked Little Tales: The Last Waltz*\nShe danced.')[1]['heading'], ['Wicked Little Tales'])
+
+    def test_ordinary_openings_are_left_alone(self):
+        from byron_video.spoken_text import split_series_title
+        for script in ('Note: this story is true.\nIt happened.', 'He said: Come here now.\nShe did.',
+                       'Wicked Little Tales: Aren’t You Dead?', 'the tales: Aren’t You Dead?\nStory.',
+                       'Wicked Little Tales\n\nAren’t You Dead?\n\nStory.'):
+            with self.subTest(script=script[:20]):
+                self.assertEqual(split_series_title(script), script)

@@ -60,9 +60,35 @@ def is_heading(line, following, first=False):
             and (not after or is_byline(after) or (first and starts_sentence(after))))
 
 
+SMALL_WORDS = {'a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with'}
+SERIES_TITLE = re.compile(r'^(?P<series>[^:]+?):\s+(?P<title>\S.*)$')
+
+
+def split_series_title(script):
+    """A first line "Series Name: Story Title" (e.g. "Wicked Little Tales: Aren't You Dead?") followed by the story
+    becomes two lines: the series as the heading (on the title card), the story title as the story's first line
+    (read aloud, and shown under the title on the card). Anything else is returned unchanged."""
+    lines = script.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    filled = [i for i, line in enumerate(lines) if line.strip()]
+    if len(filled) < 2:
+        return script
+    first = filled[0]
+    line = EMPHASIS.sub('', lines[first].strip()).strip()
+    match = SERIES_TITLE.match(line)
+    if not match or line.startswith('#') or len(line.split()) > 15:
+        return script
+    series, title = match['series'].strip(), match['title'].strip()
+    words = series.split()
+    if not (1 <= len(words) <= 6 and not SENTENCE_END.search(series) and len(title.split()) <= 10 and starts_sentence(title)
+            and all(w[:1].isupper() or w.lower() in SMALL_WORDS for w in words) and words[0][:1].isupper()):
+        return script
+    lines[first] = series + '\n\n' + title
+    return '\n'.join(lines)
+
+
 def prepare_story(script):
     """Return (narrated text, skipped) where skipped = {'heading': [lines], 'links': int}."""
-    lines = narration_text(script).replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    lines = narration_text(split_series_title(script)).replace('\r\n', '\n').replace('\r', '\n').split('\n')
     skipped = {'heading': [], 'links': 0}
     seen = 0
     for index, line in enumerate(lines):
