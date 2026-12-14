@@ -1,7 +1,12 @@
 #!/bin/bash
 # Re-sign Films and Longs settings for the story-title build with the CURRENT owner key, check, then release
-# both studios (website first, then film maker). Usage: bash release_apply.sh /path/to/owner.key
-KEY="$1"; [ -f "$KEY" ] || { echo "Give the path to your current owner key file."; exit 1; }
+# both studios (website first, then film maker). Usage: bash release_apply.sh [key file; default Secret Manager byron-owner-key]
+KEY="$1"
+if [ -z "$KEY" ]; then  # Default: the owner key kept in Secret Manager; a temporary copy is shredded on exit.
+  KEY=$(mktemp); trap 'shred -u "$KEY" 2>/dev/null' EXIT
+  gcloud secrets versions access latest --secret byron-owner-key > "$KEY" || { echo "Could not read byron-owner-key."; exit 1; }
+fi
+[ -s "$KEY" ] || { echo "No owner key."; exit 1; }
 cd ~/byron-release || exit 1
 PY=~/.byronvenv/bin/python
 IMAGE=$(gcloud artifacts docker images describe europe-west1-docker.pkg.dev/badmad-dangerous/byron-studio/byron-studio:1496204ccb66526b5dcb12320a0916fbaed2a5da --format='value(image_summary.fully_qualified_digest)')
