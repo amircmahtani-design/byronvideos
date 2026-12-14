@@ -114,6 +114,23 @@ def motion_cents(settings):
     return settings['motion_cents_per_second'] * MOTION_SECONDS
 
 
+# Up to this many paintings per film may be animated a second time, when the first clip does not look real
+# (motion_direction). Reserved with the film like every other step; unused, they are simply never sent.
+RETRY_SLOTS = 2
+
+
+def retry_slots(image_count, requests, settings, budget, remaining):
+    """Second attempts to reserve for a film: up to RETRY_SLOTS, but only as many as fit both the per-film limit and
+    what is left of the studio's spending limit, so no film that would have been accepted without them is refused."""
+    room = min(budget['job_cap_cents'], remaining) - sum(narration_cents(r, settings) for r in requests) - image_count * motion_cents(settings)
+    return max(0, min(RETRY_SLOTS, image_count, room // motion_cents(settings)))
+
+
+def retry_image_id(job_id, slot):
+    """Identity of the paid second attempt in slot 1..RETRY_SLOTS (any painting may use a slot)."""
+    return f'again{slot}_' + hashlib.sha256(job_id.encode()).hexdigest()[:40]
+
+
 def motion_operation(owner_id, job_id, image_id):
     # Same operation identity as provider_execution.submit_motion_once.
     return 'motion_' + hashlib.sha256((owner_id + '\0' + job_id + '\0' + image_id).encode()).hexdigest()
@@ -129,9 +146,9 @@ def motion_approval(job_id, request, settings, budget):
                          budget['job_cap_cents'], budget['operation_cap_cents'])
 
 
-def cost_split(requests, image_count, settings):
-    """(narration cents for ElevenLabs, moving-painting cents for fal)."""
-    return sum(narration_cents(r, settings) for r in requests), image_count * motion_cents(settings)
+def cost_split(requests, image_count, settings, retries=0):
+    """(narration cents for ElevenLabs, moving-painting cents for fal, including reserved second attempts)."""
+    return sum(narration_cents(r, settings) for r in requests), (image_count + retries) * motion_cents(settings)
 
 
 def over_budget_message(total, remaining, split=None):
@@ -145,10 +162,10 @@ def over_budget_message(total, remaining, split=None):
             'Nothing was started or charged.')
 
 
-def estimate_cents(requests, image_count, settings, budget):
+def estimate_cents(requests, image_count, settings, budget, retries=0):
     """Upper-bound quote; refuses before any job, reservation or provider call."""
     narration = [narration_cents(r, settings) for r in requests]
-    total = sum(narration) + image_count * motion_cents(settings)
+    total = sum(narration) + (image_count + retries) * motion_cents(settings)
     if max(narration + [motion_cents(settings)]) > budget['operation_cap_cents']:
         raise LeanBudgetExceeded('One step of this film would cost more than the per-step limit of '
                                  f"{dollars(budget['operation_cap_cents'])}. Nothing was started or charged.")
@@ -158,24 +175,28 @@ def estimate_cents(requests, image_count, settings, budget):
     return total
 
 
-def allocations(owner_id, job_id, requests, image_ids, settings, budget):
+def allocations(owner_id, job_id, requests, image_ids, settings, budget, retries=0):
     approval = narration_approval(job_id, requests, settings, budget)
     result = {op: cents for op, _binding, _request, cents in _narration_operations(owner_id, job_id, requests, approval)}
     for image_id in image_ids:
         result[motion_operation(owner_id, job_id, image_id)] = motion_cents(settings)
-    require(len(result) == len(requests) + len(image_ids), 'Duplicate paid operation.')
+    slots = retries
+    require(type(slots) is int and 0 <= slots <= min(RETRY_SLOTS, len(image_ids)), 'Invalid number of second attempts.')
+    for slot in range(1, slots + 1):
+        result[motion_operation(owner_id, job_id, retry_image_id(job_id, slot))] = motion_cents(settings)
+    require(len(result) == len(requests) + len(image_ids) + slots, 'Duplicate paid operation.')
     return result
 
 
 def freeze_inputs(*, owner_id, job_id, script, narrated_text, images, voice, profile, requests, settings, budget, request_sha256,
-                  title_seconds=2, byline=''):
+                  title_seconds=2, byline='', retries=0):
     """Immutable job inputs; paintings keep the creator's numbered order."""
     require([x['position'] for x in images] == list(range(1, len(images) + 1)) and MIN_PAINTINGS <= len(images) <= MAX_PAINTINGS,
             f'{MIN_PAINTINGS} to {MAX_PAINTINGS} paintings in their numbered order are required.')
     require(type(title_seconds) is int and 0 <= title_seconds <= 5, 'The opening title lasts 0 to 5 seconds.')
     require(isinstance(byline, str) and len(byline) <= 80 and byline == ' '.join(byline.split()), 'Invalid story title for the card.')
     caps = {k: budget[k] for k in ('job_cap_cents', 'operation_cap_cents')}
-    funded = allocations(owner_id, job_id, requests, [x['id'] for x in images], settings, caps)
+    funded = allocations(owner_id, job_id, requests, [x['id'] for x in images], settings, caps, retries)
     plan_sha = fingerprint({'owner_id': owner_id, 'job_id': job_id, 'request_sha256': request_sha256, 'allocations': funded})
     return {'schema_version': 1, 'script': script, 'script_sha256': hashlib.sha256(script.encode()).hexdigest(),
             'narrated_text': narrated_text, 'narrated_text_sha256': hashlib.sha256(narrated_text.encode()).hexdigest(),
@@ -183,7 +204,8 @@ def freeze_inputs(*, owner_id, job_id, script, narrated_text, images, voice, pro
             'voice': {'id': voice['id'], 'name': voice['name']}, 'narration_profile': profile,
             'settings': settings, 'budget': caps, 'allocations': funded, 'estimate_cents': sum(funded.values()),
             'plan_id': 'lean_' + job_id, 'plan_sha256': plan_sha, 'title_seconds': title_seconds,
-            **({'byline': byline} if byline else {})}  # The card's gold line; absent = "Lord Byron".
+            **({'byline': byline} if byline else {}),  # The card's gold line; absent = "Lord Byron".
+            'motion_direction': True, 'retries': retries}  # Gemini chooses what moves and checks each clip (motion_direction).
 
 
 class LeanJob:
