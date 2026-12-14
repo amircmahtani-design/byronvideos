@@ -77,7 +77,8 @@ class WorkerChecks(LeanWorkerChecks):
         profile = narration_profile(config, 'SYNTHETIC_TEST_VOICE')
         build = lambda job_id: freeze_inputs(owner_id=OWNER, job_id=job_id, script=TEXT, narrated_text=TEXT, images=images(4),
             voice={'id': 'SYNTHETIC_TEST_VOICE', 'name': 'Narrator'}, profile=profile, requests=plan_requests(TEXT, profile),
-            settings=lean_settings(config), budget=config['budget'], request_sha256='b' * 64, retries=self.retries)
+            settings=lean_settings(config), budget=config['budget'], request_sha256='b' * 64, retries=self.retries,
+            motion_direction=True)
         self.job, _ = self.store.reserve(OWNER, KEY, 'b' * 64, build)
         self.objects, self.calls, self.compose_fails = Objects(), [], False
         from byron_video.provider_execution import FileResponseStore
@@ -188,3 +189,15 @@ class StillClip(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SwitchedOff(unittest.TestCase):
+    def test_new_films_animate_as_before_with_nothing_extra_reserved(self):
+        from byron_video.lean_film import MOTION_DIRECTION
+        self.assertFalse(MOTION_DIRECTION)
+        config = lean_config(); profile = narration_profile(config, 'SYNTHETIC_TEST_VOICE')
+        inputs = freeze_inputs(owner_id=OWNER, job_id='job_synthetic_0002', script=TEXT, narrated_text=TEXT, images=images(4),
+            voice={'id': 'SYNTHETIC_TEST_VOICE', 'name': 'Narrator'}, profile=profile, requests=plan_requests(TEXT, profile),
+            settings=lean_settings(config), budget=config['budget'], request_sha256='b' * 64, retries=2)
+        self.assertEqual((inputs['motion_direction'], inputs['retries']), (False, 0))
+        self.assertEqual(len(inputs['allocations']), len(plan_requests(TEXT, profile)) + 4)  # No second attempts reserved.
