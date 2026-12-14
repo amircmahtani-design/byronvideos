@@ -156,6 +156,7 @@ textarea:focus{border-color:var(--l-green)}
 select,input[type=password],input[type=text]{min-width:0;max-width:100%;padding:var(--s3);border:1px solid var(--l-line);border-radius:var(--radius);
   background:var(--l-paper);color:var(--l-ink);font-family:var(--l-it);font-weight:500;font-size:18px}
 select{flex:1;min-height:48px}
+#title-byline{flex:1;min-height:48px;width:100%}
 .card > label{display:block;margin-top:var(--s4)}
 .admin-field{display:grid;gap:var(--s2);margin:var(--s5) 0}
 .admin-actions{display:flex;flex-wrap:wrap;gap:var(--s3)}

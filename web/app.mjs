@@ -1,11 +1,11 @@
 import {PAINTING_LIMIT, UPLOAD_LIMIT_BYTES, shrinkPainting} from './edition.mjs';
 import {exactCheckpoint,persistExact,exactFilmAction,exactActionResolved} from './exact-film.mjs';
-import {MAX_SCRIPT_CHARACTERS, countWords, validateScript, validateImages, moveItem, safeJobId, safeDownloadURL, displayProgress, isPrivateDraft, completedFilmNote, refreshVoiceState, voiceLabel, skipNote, storyPreview, setupReminder, describeRemaining} from './core.mjs';
+import {MAX_SCRIPT_CHARACTERS, countWords, validateScript, validateImages, moveItem, safeJobId, safeDownloadURL, displayProgress, isPrivateDraft, completedFilmNote, refreshVoiceState, voiceLabel, skipNote, storyPreview, storyTitleLine, setupReminder, describeRemaining} from './core.mjs';
 
 import {hostedCapability, freezeSubmission, submitHosted, persistPending, persistHostedJob, recoverSubmission, resumeCheckpoint, persistResume, resumeResolved, resumeHosted} from './hosted.mjs';
 
 const $ = id => document.getElementById(id);
-const ui = Object.fromEntries(['exact-actions','exact-note','approve-film','renew-preview','renew-clean','clean-download','check-exact','voice','refresh-voices','voice-status','creator','inputs','script','script-count','images','paintings','empty-images','convert','connection','reconnect','error','job','job-title','job-message','job-note','progress','download','new-film','resume','resume-film','prototype-title','prototype-copy','studio-status','retry-upload','script-skips','title-seconds','stop-film','check','check-heading','check-title','check-start','check-end','check-meta','check-go','check-edit','setup-reminder','setup-reminder-title','setup-reminder-text','remaining','left-studio','left-elevenlabs','left-fal','left-checked','left-refresh'].map(id => [id, $(id)]));
+const ui = Object.fromEntries(['exact-actions','exact-note','approve-film','renew-preview','renew-clean','clean-download','check-exact','voice','refresh-voices','voice-status','creator','inputs','script','script-count','images','paintings','empty-images','convert','connection','reconnect','error','job','job-title','job-message','job-note','progress','download','new-film','resume','resume-film','prototype-title','prototype-copy','studio-status','retry-upload','script-skips','title-seconds','title-byline','stop-film','check','check-heading','check-title','check-start','check-end','check-meta','check-go','check-edit','setup-reminder','setup-reminder-title','setup-reminder-text','remaining','left-studio','left-elevenlabs','left-fal','left-checked','left-refresh'].map(id => [id, $(id)]));
 let paintings = [];
 let checked = false; // The owner confirmed the "check this is the right story" panel for exactly these inputs.
 let downloading = false; // A download was just started from this page.
@@ -75,7 +75,11 @@ function updateCount() {
   const words = countWords(ui.script.value);
   ui['script-count'].textContent = `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'} · ${ui.script.value.length.toLocaleString()} / ${MAX_SCRIPT_CHARACTERS.toLocaleString()} characters`;
   ui['script-skips'].textContent = skipNote(ui.script.value);
+  if (!bylineEdited) ui['title-byline'].value = storyTitleLine(ui.script.value);
 }
+let bylineEdited = false; // Once the creator types their own, the script no longer fills it in.
+ui['title-byline'].addEventListener('input', () => { bylineEdited = ui['title-byline'].value.trim() !== ''; });
+function cardByline() { return ui['title-byline'].value.split(/\s+/u).filter(Boolean).join(' '); }
 function showPaintings() {
   hideCheck(); // Order or count changed: confirm again.
   ui.paintings.replaceChildren();
@@ -272,7 +276,8 @@ async function pollJob() {
 function showCheck() {
   const {title, start, end, words} = storyPreview(ui.script.value);
   const seconds = Number(ui['title-seconds'].value);
-  ui['check-title'].textContent = !seconds ? 'No title card' : title ? `“${title}” with Lord Byron, ${seconds} second${seconds === 1 ? '' : 's'}` : 'No title line found, so no title card';
+  const byline = cardByline();
+  ui['check-title'].textContent = !seconds ? 'No title card' : title ? `“${title}” with ${byline ? `“${byline}”` : 'Lord Byron'}, ${seconds} second${seconds === 1 ? '' : 's'}` : 'No title line found, so no title card';
   ui['check-start'].textContent = start; ui['check-end'].textContent = end;
   ui['check-meta'].textContent = `${words} words read aloud · ${paintings.length} paintings · ${ui.voice.selectedOptions[0]?.textContent || 'narrator'}`;
   ui.check.hidden = false; ui['check-heading'].focus(); ui.check.scrollIntoView({block:'nearest'});
@@ -500,7 +505,7 @@ ui.creator.addEventListener('submit', async event => {
   checked = false; ui.check.hidden = true;
   if (hosted) {
     let snapshot;
-    try { snapshot = freezeSubmission(ui.script.value, paintings.map(item => item.file), voiceState, crypto.randomUUID(), Number(ui['title-seconds'].value), PAINTING_LIMIT); }
+    try { snapshot = freezeSubmission(ui.script.value, paintings.map(item => item.file), voiceState, crypto.randomUUID(), Number(ui['title-seconds'].value), PAINTING_LIMIT, cardByline()); }
     catch (error) { showError(error.message); return; }
     showError(); setBusy(true); ui.convert.textContent = 'Uploading privately…';
     let current;

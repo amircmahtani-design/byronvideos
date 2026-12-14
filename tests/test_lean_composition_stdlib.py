@@ -181,6 +181,19 @@ class TitleCardChecks(unittest.TestCase):
                 self.assertEqual(card.crop((0, 0, 140, 1080)).getextrema(), ((0x14, 0x14), (0x14, 0x14), (0x16, 0x16)))
                 self.assertEqual(card.crop((0, 0, 1920, 60)).getextrema(), ((0x14, 0x14), (0x14, 0x14), (0x16, 0x16)))
 
+    def test_story_title_replaces_the_byline_and_long_ones_wrap_inside_the_frame(self):
+        from byron_video.lean_composition import LANDSCAPE, PORTRAIT, style_for
+        for (w, h), output in (((1080, 1920), PORTRAIT), ((1920, 1080), LANDSCAPE)):
+            style = style_for(output)
+            byron = title_card(w, h, 'Wicked Little Tales', 'Lord Byron', style)
+            for byline in ('Aren’t You Dead?', 'The Night the Widow Came Back to Collect What Was Owed'):
+                with self.subTest(size=(w, h), byline=byline[:12]):
+                    card = title_card(w, h, 'Wicked Little Tales', byline, style)
+                    self.assertGreater(frame_difference(card, byron), 0)
+                    self.assertEqual(card.crop((0, 0, round(w * 0.07), h)).getextrema(), ((0x14, 0x14), (0x14, 0x14), (0x16, 0x16)))
+        with self.assertRaises(ValueError):
+            title_card(1080, 1920, 'Wicked Little Tales', 'word ' * 40, style_for(PORTRAIT))
+
     def test_card_uses_the_bundled_garamond_with_a_spaced_capitals_byline(self):
         from byron_video.lean_composition import spaced_capitals, title_font
         self.assertEqual(spaced_capitals('Lord Byron'), 'L O R D   B Y R O N')

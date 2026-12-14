@@ -172,6 +172,16 @@ class LeanRouteChecks(unittest.TestCase):
         self.assertEqual(again.status_code, 202)  # The next film can start straight away.
         self.assertEqual(self.http.post('/api/jobs/' + 'f' * 32 + '/stop', headers=GOOD).status_code, 404)
 
+    def test_story_title_under_the_card_title_is_frozen_with_the_film(self):
+        self.assertEqual(self.http.post('/api/jobs', json={**body(), 'byline': 'x' * 81}, headers=GOOD).status_code, 422)
+        job_id = self.http.post('/api/jobs', json={**body(), 'byline': '  Aren’t   You Dead? '}, headers=GOOD).json()['id']
+        self.assertEqual(self.store.get(OWNER, job_id).inputs['byline'], 'Aren’t You Dead?')
+        self.assertEqual(self.http.post('/api/jobs', json={**body(), 'byline': 'Another'}, headers=GOOD).status_code, 409)  # Same key, other title.
+
+    def test_films_without_a_story_title_keep_lord_byron(self):
+        job_id = self.http.post('/api/jobs', json={**body(), 'byline': '   '}, headers=GOOD).json()['id']
+        self.assertNotIn('byline', self.store.get(OWNER, job_id).inputs)
+
     def test_opening_title_defaults_to_two_seconds(self):
         job_id = self.http.post('/api/jobs', json=body(), headers=GOOD).json()['id']
         self.assertEqual(self.store.get(OWNER, job_id).inputs['title_seconds'], 2)
