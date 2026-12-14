@@ -25,7 +25,7 @@ from .spoken_text import prepare_story
 from .hosted_control import (IdempotencyConflict, ImageSelection, JOB_ID, SAFE_ID, PrivateControlMiddleware, Submission, VerifiedImage,
                              digest, invoke, require)
 from .hosted_uploads import KEY, MAX_IMAGE_BYTES, batch_fingerprint, prepare_image
-from .lean_film import MAX_PAINTINGS, MIN_PAINTINGS, LeanBudgetExceeded, LeanBusy, cost_split, dollars, estimate_cents, retry_slots, freeze_inputs, narration_profile, over_budget_message
+from .lean_film import MAX_PAINTINGS, MIN_PAINTINGS, LeanBudgetExceeded, LeanBusy, cost_split, dollars, estimate_cents, retry_slots, MOTION_DIRECTION, freeze_inputs, narration_profile, over_budget_message
 
 EXPIRED = 'The studio setup has expired. Ask the owner to renew it; nothing was started or charged.'
 
@@ -212,7 +212,7 @@ def install_lean_routes(app, *, access, owner_id, config, settings, jobs, ledger
         if estimate > remaining:
             raise HTTPException(402, over_budget_message(estimate, remaining, cost_split(requests, len(images), settings)))
         # Second attempts for clips that do not look real: reserved only where they fit (never refuses a film).
-        retries = retry_slots(len(images), requests, settings, budget, remaining)
+        retries = retry_slots(len(images), requests, settings, budget, remaining) if MOTION_DIRECTION else 0
         build = lambda job_id: freeze_inputs(owner_id=owner_id, job_id=job_id, script=body.script, narrated_text=text, images=images,
             voice=voice, profile=profile, requests=requests, settings=settings, budget=budget, request_sha256=request_hash,
             title_seconds=body.title_seconds, byline=byline, retries=retries)
