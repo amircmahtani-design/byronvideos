@@ -81,3 +81,16 @@ class SeriesTitleLine(unittest.TestCase):
                        'Wicked Little Tales\n\nAren’t You Dead?\n\nStory.'):
             with self.subTest(script=script[:20]):
                 self.assertEqual(split_series_title(script), script)
+
+
+class SecondTitleLine(unittest.TestCase):
+    def test_series_then_story_title_on_separate_lines(self):
+        from byron_video.spoken_text import prepare_story
+        narrated, skipped = prepare_story('Wicked Little Tales\n\nThe Villa at Serafina\n\nThe first time she came, she laughed.\nMore.')
+        self.assertEqual((skipped['heading'], skipped['title']), (['Wicked Little Tales'], 'The Villa at Serafina'))
+        self.assertTrue(narrated.startswith('The Villa at Serafina\n\nThe first time'))  # Read aloud, as typed.
+
+    def test_title_with_a_byline_is_unchanged(self):
+        from byron_video.spoken_text import prepare_story
+        narrated, skipped = prepare_story('The Prisoner of Chillon\nby Lord Byron\n\nMy hair is grey.\nMore.')
+        self.assertEqual(skipped, {'heading': ['The Prisoner of Chillon', 'by Lord Byron'], 'links': 0})
