@@ -362,3 +362,10 @@ test('series and title on one line: series on the card, title spoken and shown u
   for (const s of ['Note: this story is true.\nIt happened.', 'He said: Come here now.\nShe did.', 'Wicked Little Tales: Aren’t You Dead?'])
     assert.equal(splitSeriesTitle(s), s);
 });
+
+test('series and story title on separate lines: the story title goes under the card title and is read aloud', () => {
+  const script = 'Wicked Little Tales\n\nThe Villa at Serafina\n\nThe first time she came, she laughed.\nMore.';
+  assert.deepEqual(storySkips(script).heading, ['Wicked Little Tales']);
+  assert.equal(storyTitleLine(script), 'The Villa at Serafina');
+  assert.deepEqual(storySkips('The Prisoner of Chillon\nby Lord Byron\n\nMy hair is grey.\nMore.').heading, ['The Prisoner of Chillon', 'by Lord Byron']);
+});

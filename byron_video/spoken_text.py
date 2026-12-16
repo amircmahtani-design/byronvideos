@@ -101,7 +101,13 @@ def prepare_story(script):
             continue  # A link-only line; removed with the other links below.
         if not is_heading(line, lines[index + 1] if index + 1 < len(lines) else '', first=not skipped['heading']):
             break  # The story has begun.
-        skipped['heading'].append(EMPHASIS.sub('', line.strip().lstrip('#').strip()).strip())
+        clean = EMPHASIS.sub('', line.strip().lstrip('#').strip()).strip()
+        if ('title' not in skipped and not BYLINE.match(clean) and any(not BYLINE.match(h) for h in skipped['heading'])):
+            # A second title line under the first ("Wicked Little Tales", then "The Villa at Serafina"): the story's own
+            # title. It stays in the story (read aloud, first line) and goes under the series on the opening card.
+            skipped['title'] = clean
+            continue
+        skipped['heading'].append(clean)
         lines[index] = ''
     out, separator = [], None
     for line in lines:
