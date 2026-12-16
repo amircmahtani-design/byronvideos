@@ -74,13 +74,16 @@ export function storySkips(script) {
   script = splitSeriesTitle(script);
   const lines = script.replace(MARKDOWN_LINK, '$1').replace(/\r\n?/gu, '\n').split('\n');
   const heading = [];
-  let seen = 0;
+  let seen = 0, seenTitle = false;
   for (let i = 0; i < lines.length && seen < 4; i++) {
     if (!lines[i].trim()) continue;
     seen++;
     if (linkOnly(lines[i])[1]) continue;
     if (!isHeading(lines[i], lines[i + 1] || '', !heading.length)) break;
-    heading.push(unemphasise(lines[i].trim().replace(/^#+/u, ''))); lines[i] = '';
+    const clean = unemphasise(lines[i].trim().replace(/^#+/u, ''));
+    // A second title line under the first is the story's own title: read aloud, and shown under the series on the card.
+    if (!seenTitle && !isByline(clean) && heading.some(h => !isByline(h))) { seenTitle = true; continue; }
+    heading.push(clean); lines[i] = '';
   }
   let links = 0;
   for (const line of lines) {
